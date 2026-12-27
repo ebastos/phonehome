@@ -3,6 +3,10 @@ namespace phonehome.rtp
 @derive(Copy, Eq, Show)
 pub enum Error { Truncated, InvalidVersion, InvalidPayloadType, TooManySources, InvalidExtension, InvalidPadding, TooLarge }
 
+/// RFC 3550 section 5.3.1: the profile is present even for zero words.
+@derive(Eq)
+pub struct Extension { profile: u16, data: Vec<u8> }
+
 /// CSRC identifiers and extension bytes are kept in wire order.
 @derive(Eq)
 pub struct Header {
@@ -12,8 +16,7 @@ pub struct Header {
     stamp: u32
     source: u32
     sources: Vec<u32> = []
-    extension_profile: Option<u16> = .None
-    extension: Vec<u8> = []
+    extension: Option<Extension> = .None
     padding: u8 = 0
 }
 
@@ -23,15 +26,13 @@ pub struct Packet { header: Header, payload: Vec<u8> }
 pub fn serialize(h: Header, payload: [u8]) -> std.bytes.Bytes fails { Error } {
     if h.payload_type > 127 { fail .InvalidPayloadType }
     if h.sources.len() > 15 { fail .TooManySources }
-    if h.extension.len() % 4 != 0 || (h.extension_profile is .None && !h.extension.is_empty()) {
-        fail .InvalidExtension
-    }
     let first: u8 = 128 + h.sources.len().to_u8()
     if h.padding > 0 { first = first + 32 }
     let size = 12 + 4 * h.sources.len() + h.padding.to_u64() + payload.len()
-    if h.extension_profile is .Some(_) {
+    if h.extension is .Some(ext) {
+        if ext.data.len() % 4 != 0 { fail .InvalidExtension }
         first = first + 16
-        size = size + 4 + h.extension.len()
+        size = size + 4 + ext.data.len()
     }
     if size > 65535 { fail .TooLarge }
     let b = std.bytes.Bytes.with_capacity(size)
@@ -41,10 +42,10 @@ pub fn serialize(h: Header, payload: [u8]) -> std.bytes.Bytes fails { Error } {
     b.push_u32_be(h.stamp)
     b.push_u32_be(h.source)
     for id in h.sources { b.push_u32_be(id) }
-    if h.extension_profile is .Some(profile) {
-        b.push_u16_be(profile)
-        b.push_u16_be((h.extension.len() / 4).to_u16())
-        b.push_bytes(h.extension)
+    if h.extension is .Some(ext) {
+        b.push_u16_be(ext.profile)
+        b.push_u16_be((ext.data.len() / 4).to_u16())
+        b.push_bytes(ext.data)
     }
     b.push_bytes(payload)
     if h.padding > 0 {
@@ -72,14 +73,15 @@ pub fn parse(b: [u8]) -> Packet fails { Error } {
     if pos > b.len() { fail .Truncated }
     let sources: Vec<u32> = []
     for i in 0..count { sources.push(dword(b, 12 + i * 4)) }
-    let profile: Option<u16> = .None
-    let extension: Vec<u8> = []
+    let extension: Option<Extension> = .None
     if b[0] / 16 % 2 == 1 {
         if pos + 4 > b.len() { fail .Truncated }
-        profile = .Some(word(b, pos).to_u16())
+        let profile = word(b, pos).to_u16()
         let end = pos + 4 + word(b, pos + 2).to_u64() * 4
         if end > b.len() { fail .InvalidExtension }
-        for i in (pos + 4)..end { extension.push(b[i]) }
+        let data = Vec.with_capacity<u8>(end - pos - 4)
+        for i in (pos + 4)..end { data.push(b[i]) }
+        extension = .Some(Extension { profile, data })
         pos = end
     }
     let padding: u8 = 0
@@ -90,7 +92,7 @@ pub fn parse(b: [u8]) -> Packet fails { Error } {
     let header = Header {
         marker: b[1] >= 128, payload_type: b[1] % 128
         seq: word(b, 2).to_u16(), stamp: dword(b, 4), source: dword(b, 8)
-        sources, extension_profile: profile, extension, padding
+        sources, extension, padding
     }
     let end = b.len() - padding.to_u64()
     let payload = Vec.with_capacity<u8>(end - pos)
