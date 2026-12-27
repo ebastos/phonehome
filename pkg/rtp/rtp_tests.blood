@@ -12,9 +12,13 @@ test "RTP fixture with dynamic payload type, marker and opaque bytes" {
 
 test "reject truncated and unsupported RTP headers" {
     assert (try { let _ = parse([])?; false } catch { Error.Truncated => true, _ => ? })
-    for first in [64u8, 129, 144, 160] {
-        let bad = Vec.filled<u8>(12, 0)
+    let bad = Vec.filled<u8>(12, 0)
+    bad[0] = 64
+    assert (try { let _ = parse(bad)?; false } catch { Error.InvalidVersion => true, _ => ? })
+    for first in [129u8, 144] {
         bad[0] = first
-        assert (try { let _ = parse(bad)?; false } catch { Error.Truncated | Error.InvalidVersion | Error.InvalidPadding => true, _ => ? })
+        assert (try { let _ = parse(bad)?; false } catch { Error.Truncated => true, _ => ? })
     }
+    bad[0] = 160
+    assert (try { let _ = parse(bad)?; false } catch { Error.InvalidPadding => true, _ => ? })
 }

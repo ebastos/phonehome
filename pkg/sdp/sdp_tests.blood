@@ -7,7 +7,9 @@ test "SDP selects the advertised IPv4 endpoint" {
 }
 
 test "SDP rejects disabled, unsupported or invalid media" {
-    for s in ["m=audio 0 RTP/AVP 0", "m=audio 9000 RTP/AVP 8", "m=audio 65536 RTP/AVP 0"] {
-        assert (try { let _ = parse("v=0\r\nc=IN IP4 127.0.0.1\r\n$s")?; false } catch { Error.InvalidPort | Error.UnsupportedMedia => true, _ => ? })
+    let prefix = "v=0\r\nc=IN IP4 127.0.0.1\r\nm=audio "
+    for port in ["0", "65536"] {
+        assert (try { let _ = parse("$prefix$port RTP/AVP 0")?; false } catch { Error.InvalidPort => true, _ => ? })
     }
+    assert (try { let _ = parse("${prefix}9000 RTP/AVP 8")?; false } catch { Error.UnsupportedMedia => true, _ => ? })
 }
