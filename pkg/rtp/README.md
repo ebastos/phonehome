@@ -1,7 +1,7 @@
 # phonehome.rtp: RTP v2 packets
 
-Install from the tagged Git checkout using [the setup guide](../../docs/getting-started.md):
-`blood pkg add "file://$PHONEHOME" --tag v0.1.0 --path pkg/rtp --name phonehome.rtp`.
+For a trusted tagged release, use this command inside the [setup guide's local-only subshell](../../docs/getting-started.md):
+`blood pkg add "file://$PHONEHOME" --tag "$tag" --path pkg/rtp --name phonehome.rtp`.
 
 `phonehome.rtp.parse(bytes)` returns a `Packet` containing `header` and raw `payload`. `serialize(header, payload)` returns `std.bytes.Bytes`. Header fields: marker, payload_type, seq, stamp, source. Sources default to empty and padding to zero.
 

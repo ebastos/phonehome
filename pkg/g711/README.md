@@ -1,7 +1,7 @@
 # phonehome.g711: G.711 samples
 
-Install from the tagged Git checkout using [the setup guide](../../docs/getting-started.md):
-`blood pkg add "file://$PHONEHOME" --tag v0.1.0 --path pkg/g711 --name phonehome.g711`.
+For a trusted tagged release, use this command inside the [setup guide's local-only subshell](../../docs/getting-started.md):
+`blood pkg add "file://$PHONEHOME" --tag "$tag" --path pkg/g711 --name phonehome.g711`.
 
 `phonehome.g711.encode(i16)` and `decode(u8)` convert mu-law. `encode_alaw` and `decode_alaw` convert A-law. `encode_frame([i16])` and `decode_frame([u8])` are mu-law only.
 

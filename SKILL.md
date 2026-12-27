@@ -1,6 +1,6 @@
 ---
 name: phonehome
-description: Use Phonehome 0.1.0 Blood packages for SIP datagrams, IPv4 PCMU endpoints, RTP packet framing and G.711 audio.
+description: Use Phonehome Blood packages for SIP datagrams, IPv4 PCMU endpoints, RTP packet framing and G.711 audio.
 ---
 
 Read the relevant pkg/<name>/README.md before using a package. Select only

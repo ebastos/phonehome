@@ -3,18 +3,28 @@
 Use Blood 0.0.25. The workspace pins this version; a consuming application
 controls its own compiler. Follow the [Blood package guide](https://github.com/anomalyco/blood/blob/v0.0.25/docs/guide/packages.md).
 
-From a standalone Blood application outside this workspace, choose just
-the packages you need. For a local checkout with the v0.1.0 tag, set
-`PHONEHOME` to its absolute path. Example for SIP:
+The API on main is not yet tagged. To test it now, run
+`bash scripts/consumer.sh` from this repository. The existing `v0.1.0`
+tag uses the older SIP and RTP types. See the [changelog](../CHANGELOG.md).
+
+For a tagged release with the version script, set `PHONEHOME` to the
+absolute path of the release checkout. From a standalone Blood application
+outside the workspace, select just the packages you need. Only use a trusted
+checkout. The subshell limits local Git access to these commands:
 
 ```sh
-blood pkg add "file://$PHONEHOME" --tag v0.1.0 --path pkg/sip --name phonehome.sip
-blood pkg lock
-blood check --frozen
+(
+    set -eu
+    export BLOOD_PKG_ALLOW_LOCAL=1
+    tag="v$(bash "$PHONEHOME/scripts/version.sh")"
+    git -C "$PHONEHOME" rev-parse --verify "refs/tags/$tag^{commit}"
+    blood pkg add "file://$PHONEHOME" --tag "$tag" --path pkg/sip --name phonehome.sip
+    blood pkg lock
+    blood check --frozen
+)
 ```
 
-Use a trusted checkout. The test harness permits local Git sources only in
-its temporary process. Do not enable local dependency fetching globally.
+Do not enable local dependency fetching globally.
 After publication, replace the local Git URL with the published HTTPS Git
 URL and keep the same tag, path and name. Commit your application's
 `package.lock`. For a reproducible local installation exercise, run

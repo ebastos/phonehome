@@ -1,7 +1,7 @@
 # phonehome.sdp: SDP endpoint profile
 
-Install from the tagged Git checkout using [the setup guide](../../docs/getting-started.md):
-`blood pkg add "file://$PHONEHOME" --tag v0.1.0 --path pkg/sdp --name phonehome.sdp`.
+For a trusted tagged release, use this command inside the [setup guide's local-only subshell](../../docs/getting-started.md):
+`blood pkg add "file://$PHONEHOME" --tag "$tag" --path pkg/sdp --name phonehome.sdp`.
 
 `phonehome.sdp.parse(body)` returns a `std.sys.SocketAddr`. `serialize(addr)` builds a minimal sendrecv description for one active IPv4 audio stream.
 

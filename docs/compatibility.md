@@ -1,6 +1,6 @@
 # Compatibility and measurements
 
-| Target | 0.1.0 status |
+| Target | Current checkout |
 | --- | --- |
 | Blood 0.0.25, macOS ARM64 | Locally tested, native Clang build |
 | Blood 0.0.25, Ubuntu 24.04 x86-64 and ARM64 | GitHub Actions jobs configured; require a green run before claiming support |

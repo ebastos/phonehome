@@ -5,7 +5,8 @@ SIP message, extract a PCMU destination, frame an RTP packet or convert
 G.711 samples. No sockets, clocks, FFI, runtime setup or dependencies in
 the library packages. All four declare `caps: []`.
 
-**0.1.0 is experimental.** These are bounded protocol profiles, not a SIP
+**Experimental, unreleased.** This checkout has breaking changes since
+`v0.1.0`; see the [migration notes](CHANGELOG.md). These are bounded protocol profiles, not a SIP
 proxy, a softphone, a full SDP negotiator or a secure media stack.
 
 | Package | Public API and limits | Independent example |

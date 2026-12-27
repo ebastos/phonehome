@@ -1,7 +1,7 @@
 # phonehome.sip: SIP datagrams
 
-Install from the tagged Git checkout using [the setup guide](../../docs/getting-started.md):
-`blood pkg add "file://$PHONEHOME" --tag v0.1.0 --path pkg/sip --name phonehome.sip`.
+For a trusted tagged release, use this command inside the [setup guide's local-only subshell](../../docs/getting-started.md):
+`blood pkg add "file://$PHONEHOME" --tag "$tag" --path pkg/sip --name phonehome.sip`.
 
 Parse one complete UTF-8 message with `phonehome.sip.parse(wire)` and write a `Message` with `serialize(msg)`. Required fields: start, via, sender, recipient, call_id and cseq. Optional fields: contact, content_type, max_forwards and body. Supply Max-Forwards for requests. A body needs Content-Type. Content-Length is computed in bytes.
 
