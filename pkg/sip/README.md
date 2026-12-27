@@ -7,6 +7,10 @@ Parse one complete UTF-8 message with `phonehome.sip.parse(wire)` and write a `M
 
 65,535 bytes, 64 single-value headers, CRLF, explicit decimal Content-Length. Only the modeled headers survive parsing. Header names are case-insensitive; compact names, multiple Via fields, folding and streams are not supported. Not suitable for forwarding arbitrary messages.
 
+The 65,535-byte limit applies independently to input and normalized output.
+Serialization adds a space after each header colon. A near-limit input
+without those spaces can parse successfully but serialize as `TooLarge`.
+
 Error: TooLarge, TooManyHeaders, Incomplete, InvalidStart, InvalidHeader, MissingHeader, DuplicateHeader, InvalidLength or InvalidSequence.
 
 [Minimal standalone program](../../tests/isolated/sip.blood) and [protocol reference: RFC 3261](https://www.rfc-editor.org/rfc/rfc3261).

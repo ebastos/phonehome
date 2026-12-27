@@ -1,5 +1,7 @@
 namespace phonehome.sip
 
+const MAX_WIRE: u64 = 65535
+
 @derive(Copy, Eq, Show)
 pub enum Error { TooLarge, TooManyHeaders, Incomplete, InvalidStart, InvalidHeader, MissingHeader, DuplicateHeader, InvalidLength, InvalidSequence }
 
@@ -59,15 +61,13 @@ priv fn check_start(start: str, cseq: str) fails { Error } {
 }
 
 priv fn field(s: str) fails { Error } {
+    if s.len() > MAX_WIRE { fail .TooLarge }
     if s.is_empty() { fail .MissingHeader }
     if !clean(s) || s != s.trim() { fail .InvalidHeader }
 }
 
 priv fn validate(m: Message) fails { Error } {
-    if m.start.len() + m.via.len() + m.sender.len() + m.recipient.len() + m.call_id.len() +
-        m.cseq.len() + m.content_type.len() + m.contact.len() + m.max_forwards.len() + m.body.len() > 65535 {
-        fail .TooLarge
-    }
+    if m.start.len() > MAX_WIRE - 2 { fail .TooLarge }
     if !clean(m.start) { fail .InvalidStart }
     field(m.via)?
     field(m.sender)?
@@ -76,28 +76,40 @@ priv fn validate(m: Message) fails { Error } {
     field(m.cseq)?
     if !m.contact.is_empty() { field(m.contact)? }
     if !m.body.is_empty() || !m.content_type.is_empty() { field(m.content_type)? }
+    if m.max_forwards.len() > MAX_WIRE { fail .TooLarge }
     if !m.max_forwards.is_empty() && (!digits(m.max_forwards) || (std.num.parse_u16(m.max_forwards) ?? 256) > 255) {
         fail .InvalidHeader
     }
     check_start(m.start, m.cseq)?
 }
 
+priv fn header(mut wire: str, name: str, value: str) fails { Error } {
+    if wire.len() + name.len() + 4 + value.len() > MAX_WIRE { fail .TooLarge }
+    wire.push("$name: $value\r\n")
+}
+
 /// Encode a single SIP message. Content-Length counts UTF-8 bytes.
 pub fn serialize(m: Message) -> str fails { Error } {
     validate(m)?
-    let wire = "${m.start}\r\nVia: ${m.via}\r\n"
-    if !m.max_forwards.is_empty() { wire.push("Max-Forwards: ${m.max_forwards}\r\n") }
-    wire.push("From: ${m.sender}\r\nTo: ${m.recipient}\r\nCall-ID: ${m.call_id}\r\nCSeq: ${m.cseq}\r\n")
-    if !m.contact.is_empty() { wire.push("Contact: ${m.contact}\r\n") }
-    if !m.content_type.is_empty() { wire.push("Content-Type: ${m.content_type}\r\n") }
-    wire.push("Content-Length: ${m.body.len()}\r\n\r\n${m.body}")
-    if wire.len() > 65535 { fail .TooLarge }
+    let wire = "${m.start}\r\n"
+    header(mut wire, "Via", m.via)?
+    if !m.max_forwards.is_empty() { header(mut wire, "Max-Forwards", m.max_forwards)? }
+    header(mut wire, "From", m.sender)?
+    header(mut wire, "To", m.recipient)?
+    header(mut wire, "Call-ID", m.call_id)?
+    header(mut wire, "CSeq", m.cseq)?
+    if !m.contact.is_empty() { header(mut wire, "Contact", m.contact)? }
+    if !m.content_type.is_empty() { header(mut wire, "Content-Type", m.content_type)? }
+    header(mut wire, "Content-Length", "${m.body.len()}")?
+    if wire.len() + 2 + m.body.len() > MAX_WIRE { fail .TooLarge }
+    wire.push("\r\n")
+    wire.push(m.body)
     wire
 }
 
 /// Parse one complete UTF-8 datagram, not a streaming transport.
 pub fn parse(wire: str) -> Message fails { Error } {
-    if wire.len() > 65535 { fail .TooLarge }
+    if wire.len() > MAX_WIRE { fail .TooLarge }
     let end = wire.find("\r\n\r\n") ?? wire.len()
     if end == wire.len() { fail .Incomplete }
     let lines = wire[0..end].clone().split("\r\n")

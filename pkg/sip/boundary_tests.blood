@@ -22,6 +22,22 @@ test "SIP incomplete, mixed-case singleton duplicate and missing header" {
     assert (try { let _ = parse(wire.replace("Via:", "X-Test:"))?; false } catch { Error.MissingHeader => true, _ => ? })
 }
 
+test "SIP limits original and normalized wire bytes independently" {
+    let head = "SIP/2.0 200 OK\r\nVia: x\r\nFrom: a\r\nTo: b\r\nCall-ID: x\r\nCSeq: 1 BYE\r\nContent-Type: text/plain\r\nContent-Length: "
+    let n = 65535 - head.len() - 9
+    let body = std.text.repeat("x", n)
+    let wire = "$head$n\r\n\r\n$body"
+    assert wire.len() == 65535
+    let msg = parse(wire)?
+    assert serialize(msg)? == wire
+    assert (try { let _ = parse("${wire}x")?; false } catch { Error.TooLarge => true, _ => ? })
+    let compact = head.replace("Via: x", "Via:x")
+    let expanded = parse("$compact${n + 1}\r\n\r\n${body}x")?
+    assert (try { let _ = serialize(expanded)?; false } catch { Error.TooLarge => true, _ => ? })
+    let oversized = Message { via: std.text.repeat("v", 65536), ..msg }
+    assert (try { let _ = serialize(oversized)?; false } catch { Error.TooLarge => true, _ => ? })
+}
+
 test "SIP limits and invalid fields" {
     let msg = Message { sender: "a\r\nb", ..request() }
     assert (try { let _ = serialize(msg)?; false } catch { Error.InvalidHeader => true, _ => ? })
