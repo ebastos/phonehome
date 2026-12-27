@@ -3,7 +3,7 @@ namespace phonehome.sip
 priv fn request() -> Message {
     Message { start: "INVITE sip:b@host SIP/2.0", via: "SIP/2.0/UDP host;branch=z9hG4bK1",
         sender: "<sip:a@host>;tag=a", recipient: "<sip:b@host>", call_id: "123@host",
-        max_forwards: "69", cseq: "1 INVITE", content_type: "text/plain", body: "Olá" }
+        max_forwards: .Some(69), cseq: Sequence { number: 1, method: "INVITE" }, content_type: "text/plain", body: "Olá" }
 }
 
 test "length is UTF-8 bytes and method matches CSeq" {
@@ -12,6 +12,24 @@ test "length is UTF-8 bytes and method matches CSeq" {
     assert wire.contains("Content-Length: 4\r\n")
     assert parse(wire)? == msg
     assert (try { let _ = parse(wire.replace("1 INVITE", "1 BYE"))?; false } catch { Error.InvalidSequence => true, _ => ? })
+}
+
+test "SIP numeric headers distinguish zero and absence and validate ranges" {
+    let wire = serialize(request())?
+    let msg = parse(wire.replace("69", "000").replace("1 INVITE", "0001 INVITE"))?
+    assert msg.max_forwards == .Some(0) && msg.cseq.number == 1
+    assert serialize(msg)? == wire.replace("69", "0")
+    assert parse(wire.replace("Max-Forwards: 69\r\n", ""))?.max_forwards == .None
+    assert parse(wire.replace("69", "255"))?.max_forwards == .Some(255)
+    assert parse(wire.replace("1 INVITE", "2147483647 INVITE"))?.cseq.number == 2147483647
+    for n in ["256", "-1", "1x"] {
+        assert (try { let _ = parse(wire.replace("69", n))?; false } catch { Error.InvalidHeader => true, _ => ? })
+    }
+    for seq in ["2147483648 INVITE", "4294967296 INVITE", "1", "1  INVITE", "+1 INVITE"] {
+        assert (try { let _ = parse(wire.replace("1 INVITE", seq))?; false } catch { Error.InvalidSequence => true, _ => ? })
+    }
+    let bad = Message { cseq: Sequence { number: 2147483648, method: "INVITE" }, ..request() }
+    assert (try { let _ = serialize(bad)?; false } catch { Error.InvalidSequence => true, _ => ? })
 }
 
 test "SIP incomplete, mixed-case singleton duplicate and missing header" {

@@ -5,6 +5,10 @@ const MAX_WIRE: u64 = 65535
 @derive(Copy, Eq, Show)
 pub enum Error { TooLarge, TooManyHeaders, Incomplete, InvalidStart, InvalidHeader, MissingHeader, DuplicateHeader, InvalidLength, InvalidSequence }
 
+/// RFC 3261 §20.16: the sequence number is below 2^31.
+@derive(Eq)
+pub struct Sequence { number: u32, method: str }
+
 /// Single Via, long header names, UTF-8 body. Body interpretation belongs to the caller.
 @derive(Eq)
 pub struct Message {
@@ -13,10 +17,10 @@ pub struct Message {
     sender: str
     recipient: str
     call_id: str
-    cseq: str
+    cseq: Sequence
     contact: str = ""
     content_type: str = ""
-    max_forwards: str = ""
+    max_forwards: Option<u8> = .None
     body: str = ""
 }
 
@@ -42,10 +46,22 @@ priv fn clean(s: str) -> bool {
     true
 }
 
-priv fn check_start(start: str, cseq: str) fails { Error } {
-    let seq = cseq.split(" ")
-    if seq.len() != 2 || !digits(seq[0]) || !token(seq[1]) ||
-        (std.num.parse_u32(seq[0]) ?? 2147483648) >= 2147483648 { fail .InvalidSequence }
+priv fn parse_sequence(value: str) -> Sequence fails { Error } {
+    if value.is_empty() { fail .MissingHeader }
+    let pair = value.split_once(" ") catch { std.NotFound {} => fail .InvalidSequence }
+    if !digits(pair.before) { fail .InvalidSequence }
+    let number = std.num.parse_u32(pair.before) catch { _ => fail .InvalidSequence }
+    Sequence { number, method: pair.after }
+}
+
+priv fn parse_forwards(s: str) -> Option<u8> fails { Error } {
+    if s.is_empty() { return .None }
+    if !digits(s) { fail .InvalidHeader }
+    let n = std.num.parse_u8(s) catch { _ => fail .InvalidHeader }
+    .Some(n)
+}
+
+priv fn check_start(start: str, cseq: Sequence) fails { Error } {
     let parts = start.split(" ")
     if parts.len() < 3 { fail .InvalidStart }
     if parts[0] == "SIP/2.0" {
@@ -56,7 +72,7 @@ priv fn check_start(start: str, cseq: str) fails { Error } {
         if parts.len() != 3 || !token(parts[0]) || !parts[1].contains(":") || parts[2] != "SIP/2.0" {
             fail .InvalidStart
         }
-        if parts[0] != seq[1] { fail .InvalidSequence }
+        if parts[0] != cseq.method { fail .InvalidSequence }
     }
 }
 
@@ -73,13 +89,10 @@ priv fn validate(m: Message) fails { Error } {
     field(m.sender)?
     field(m.recipient)?
     field(m.call_id)?
-    field(m.cseq)?
+    if m.cseq.method.len() > MAX_WIRE { fail .TooLarge }
+    if m.cseq.number >= 2147483648 || !token(m.cseq.method) { fail .InvalidSequence }
     if !m.contact.is_empty() { field(m.contact)? }
     if !m.body.is_empty() || !m.content_type.is_empty() { field(m.content_type)? }
-    if m.max_forwards.len() > MAX_WIRE { fail .TooLarge }
-    if !m.max_forwards.is_empty() && (!digits(m.max_forwards) || (std.num.parse_u16(m.max_forwards) ?? 256) > 255) {
-        fail .InvalidHeader
-    }
     check_start(m.start, m.cseq)?
 }
 
@@ -93,11 +106,11 @@ pub fn serialize(m: Message) -> str fails { Error } {
     validate(m)?
     let wire = "${m.start}\r\n"
     header(mut wire, "Via", m.via)?
-    if !m.max_forwards.is_empty() { header(mut wire, "Max-Forwards", m.max_forwards)? }
+    if m.max_forwards is .Some(n) { header(mut wire, "Max-Forwards", "$n")? }
     header(mut wire, "From", m.sender)?
     header(mut wire, "To", m.recipient)?
     header(mut wire, "Call-ID", m.call_id)?
-    header(mut wire, "CSeq", m.cseq)?
+    header(mut wire, "CSeq", "${m.cseq.number} ${m.cseq.method}")?
     if !m.contact.is_empty() { header(mut wire, "Contact", m.contact)? }
     if !m.content_type.is_empty() { header(mut wire, "Content-Type", m.content_type)? }
     header(mut wire, "Content-Length", "${m.body.len()}")?
@@ -134,10 +147,10 @@ pub fn parse(wire: str) -> Message fails { Error } {
         sender: headers.get("from") ?? ""
         recipient: headers.get("to") ?? ""
         call_id: headers.get("call-id") ?? ""
-        cseq: headers.get("cseq") ?? ""
+        cseq: parse_sequence(headers.get("cseq") ?? "")?
         contact: headers.get("contact") ?? ""
         content_type: headers.get("content-type") ?? ""
-        max_forwards: headers.get("max-forwards") ?? ""
+        max_forwards: parse_forwards(headers.get("max-forwards") ?? "")?
         body
     }
     validate(msg)?

@@ -5,7 +5,8 @@ pub fn main() fails { phonehome.sip.Error, phonehome.sdp.Error, phonehome.rtp.Er
     let msg = phonehome.sip.Message {
         start: "INVITE sip:callee@localhost SIP/2.0", via: "SIP/2.0/UDP localhost",
         sender: "<sip:a@localhost>", recipient: "<sip:b@localhost>", call_id: "abc",
-        cseq: "1 INVITE", max_forwards: "70", content_type: "application/sdp",
+        cseq: phonehome.sip.Sequence { number: 1, method: "INVITE" },
+        max_forwards: .Some(70), content_type: "application/sdp",
         body: phonehome.sdp.serialize(addr)?
     }
     let received = phonehome.sip.parse(phonehome.sip.serialize(msg)?)?
