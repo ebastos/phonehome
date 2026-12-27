@@ -1,0 +1,18 @@
+namespace phonehome.sdp
+
+test "SDP mixed line endings cannot hide an inactive stream" {
+    let base = "v=0\r\nc=IN IP4 192.0.2.1\r\nm=audio 1 RTP/AVP 0\r\na=inactive"
+    assert (try { let _ = parse("$base\r\n")?; false } catch { Error.UnsupportedMedia => true, _ => ? })
+    assert (try { let _ = parse("$base\n")?; false } catch { Error.UnsupportedMedia => true, _ => ? })
+}
+
+test "SDP line endings are checked even in ignored fields" {
+    let rest = "t=0 0\r\nm=audio 8000 RTP/AVP 0\r\na=sendrecv"
+    let prefix = "v=0\r\nc=IN IP4 127.0.0.1\r\ns=call"
+    let addr = std.sys.SocketAddr.localhost(8000)
+    assert parse("$prefix\r\n$rest\r\n")? == addr
+    assert parse("$prefix\r\n$rest")? == addr
+    for sep in ["\r", "\n"] {
+        assert (try { let _ = parse("$prefix$sep$rest\r\n")?; false } catch { Error.UnsupportedMedia => true, _ => ? })
+    }
+}

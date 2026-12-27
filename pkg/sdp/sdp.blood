@@ -41,6 +41,8 @@ pub fn parse(body: str) -> std.sys.SocketAddr fails { Error } {
     let host: Option<std.sys.Ipv4Addr> = .None
     let port: u16 = 0
     for line in body.split("\r\n") {
+        // A bare CR or LF can hide a direction attribute even in an ignored field.
+        if line.contains("\r") || line.contains("\n") { fail .UnsupportedMedia }
         if line.starts_with("c=") {
             host = .Some(connection(line, host)?)
         }

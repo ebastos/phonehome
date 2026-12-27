@@ -1,7 +1,0 @@
-namespace phonehome.sdp
-
-test "agony mixed line endings" {
-    let base = "v=0\r\nc=IN IP4 192.0.2.1\r\nm=audio 1 RTP/AVP 0\r\na=inactive"
-    assert (try { let _ = parse("$base\r\n")?; false } catch { Error.UnsupportedMedia => true, _ => ? })
-    assert (try { let _ = parse("$base\n")?; false } catch { _ => true })
-}

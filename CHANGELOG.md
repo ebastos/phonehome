@@ -8,6 +8,8 @@
 - Breaking: RTP Header replaces extension_profile and the byte vector
   with one optional [Extension](pkg/rtp/README.md).
 - SIP enforces its datagram limit separately on input and normalized output.
+- SDP rejects stray CR or LF characters that could hide an inactive stream.
+  A final line without a terminator is still accepted.
 - External package checks now execute all four standalone clients.
 
 ## 0.1.0 (local release candidate)
