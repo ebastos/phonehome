@@ -1,0 +1,14 @@
+namespace phonehome.g711
+
+test "agony g711-frame-order" (seed: u64) {
+    let codes: Vec<u8> = []
+    for i in 0..(seed % 321) { codes.push((i * 73 + seed % 256).to_u8()) }
+    let samples = decode_frame(codes)
+    let out = encode_frame(samples)
+    assert samples.len() == codes.len() && out.len() == codes.len()
+    for i in 0..codes.len() {
+        assert samples[i] == decode(codes[i])
+        // Negative zero has the same PCM value as positive zero.
+        assert out[i] == (if codes[i] == 127 { 255u8 } else { codes[i] })
+    }
+}

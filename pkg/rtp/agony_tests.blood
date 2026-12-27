@@ -1,0 +1,41 @@
+namespace phonehome.rtp
+
+test "agony rtp-layout" (seed: u64) {
+    let count = seed % 16
+    let words = (seed / 16) % 5
+    let pad = (seed / 3).to_u8()
+    let data: Vec<u8> = []
+    for i in 0..(seed % 41) { data.push(173 + i.to_u8()) }
+    let extension_data: Vec<u8> = []
+    for i in 0..(4 * words) { extension_data.push(99 + i.to_u8()) }
+    let sources: Vec<u32> = []
+    for i in 0..count { sources.push(0x01020304 + i.to_u32()) }
+    let ext = Extension { profile: 4660, data: extension_data }
+    let h = Header { marker: true, payload_type: 0, seq: 258, stamp: 0, source: 0,
+        sources, extension: .Some(ext), padding: pad }
+    let encoded = serialize(h, data)?
+    let wire = std.bytes.Bytes.into_vec(move encoded)
+    let offset = 12 + 4 * count
+    let payload_start = offset + 4 + 4 * words
+    assert wire.len() == payload_start + data.len() + pad.to_u64()
+    assert wire[2] == 1 && wire[3] == 2
+    assert wire[offset] == 18 && wire[offset + 1] == 52
+    assert wire[offset + 2] == 0 && wire[offset + 3] == words.to_u8()
+    for i in 0..data.len() { assert wire[payload_start + i] == data[i] }
+    let p = parse(wire)?
+    assert p.header == h && p.payload == data
+}
+
+test "agony rtp-short-extension" {
+    for count in 0..16 {
+        for words in 1..9 {
+            let offset = 12 + 4 * count
+            let wire = Vec.filled<u8>(offset + 4 + 4 * words, 0)
+            wire[0] = 144 + count.to_u8()
+            wire[offset + 3] = words.to_u8()
+            assert parse(wire)?.payload.len() == 0
+            wire[offset + 3] = (words + 1).to_u8()
+            assert (try { let _ = parse(wire)?; false } catch { Error.InvalidExtension => true, _ => ? })
+        }
+    }
+}

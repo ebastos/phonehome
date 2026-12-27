@@ -1,0 +1,21 @@
+namespace phonehome.sip
+
+test "agony sip-body-framing" (seed: u64) {
+    let body = ""
+    let bytes: u64 = 0
+    for i in 0..(seed % 65) {
+        match i % 4 {
+            0 => { body.push("é"); bytes = bytes + 2 },
+            1 => { body.push("\r\n\r\n"); bytes = bytes + 4 },
+            2 => { body.push("界"); bytes = bytes + 3 },
+            _ => { body.push("x"); bytes = bytes + 1 },
+        }
+    }
+    let msg = Message { start: .Response { status: 200, reason: " OK  " },
+        via: "v", sender: "a", recipient: "b", call_id: "c",
+        cseq: Sequence { number: 0, method: "BYE" }, content_type: "text/plain", body }
+    let wire = serialize(msg)?
+    assert wire.contains("Content-Length: $bytes\r\n\r\n")
+    assert parse(wire)? == msg
+    assert (try { let _ = parse("${wire}x")?; false } catch { Error.InvalidLength => true, _ => ? })
+}

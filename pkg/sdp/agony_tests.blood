@@ -1,0 +1,22 @@
+namespace phonehome.sdp
+
+test "agony sdp-destination" (seed: u64) {
+    let octet = seed % 256
+    let port = 1 + seed % 65535
+    let ip = "192.0.2.$octet"
+    let media = "m=audio $port RTP/AVP 0\r\n"
+    let wire = "v=0\r\nc=IN IP4 $ip\r\n$media"
+    let addr = parse(wire)?
+    assert addr.ip().text() == ip && addr.port().to_u64() == port
+    assert parse(serialize(addr)?)? == addr
+    assert (try { let _ = parse("$wire$media")?; false } catch { Error.UnsupportedMedia => true, _ => ? })
+}
+
+test "agony sdp-direction" {
+    for direction in ["inactive", "recvonly", "sendonly"] {
+        for port in [1u16, 5060, 65535] {
+            let wire = "v=0\r\nc=IN IP4 192.0.2.1\r\nm=audio $port RTP/AVP 0\r\na=$direction\r\n"
+            assert (try { let _ = parse(wire)?; false } catch { Error.UnsupportedMedia => true, _ => ? })
+        }
+    }
+}
