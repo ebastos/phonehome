@@ -1,0 +1,5 @@
+Package {
+    name: "decode_g711"
+    entry: "decode_g711.main"
+    deps: [Dep { name: "phonehome.g711", caps: [] }]
+}

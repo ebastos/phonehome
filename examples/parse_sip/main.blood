@@ -1,0 +1,9 @@
+namespace parse_sip
+
+pub fn main() fails { std.sys.IoError, Malformed, phonehome.sip.Error } {
+    provide { std.sys.Host } {
+        let wire = std.sys.Stdio.read_all_bytes(65535)?.to_str()?
+        let parsed = phonehome.sip.parse(wire)?
+        std.sys.Stdio.write_out(phonehome.sip.serialize(parsed)?)?
+    }
+}

@@ -1,0 +1,17 @@
+namespace consumer
+
+pub fn main() fails { phonehome.sip.Error, phonehome.sdp.Error, phonehome.rtp.Error } {
+    let addr = std.sys.SocketAddr.localhost(1234)
+    let msg = phonehome.sip.Message {
+        start: "INVITE sip:callee@localhost SIP/2.0", via: "SIP/2.0/UDP localhost",
+        sender: "<sip:a@localhost>", recipient: "<sip:b@localhost>", call_id: "abc",
+        cseq: "1 INVITE", max_forwards: "70", content_type: "application/sdp",
+        body: phonehome.sdp.serialize(addr)?
+    }
+    let received = phonehome.sip.parse(phonehome.sip.serialize(msg)?)?
+    assert phonehome.sdp.parse(received.body)? == addr
+    let h = phonehome.rtp.Header { marker: true, payload_type: 0, seq: 1, stamp: 0, source: 1 }
+    let data = phonehome.g711.encode_frame([0i16, 7932])
+    let packet = phonehome.rtp.parse(phonehome.rtp.serialize(h, data)?)?
+    assert phonehome.g711.decode(packet.payload[1]) == 7932
+}

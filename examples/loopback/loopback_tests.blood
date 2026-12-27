@@ -1,0 +1,5 @@
+namespace loopback
+
+test "localhost call" {
+    provide { std.sys.Host } { demo()? }
+}

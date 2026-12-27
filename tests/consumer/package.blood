@@ -1,0 +1,1 @@
+Package { name: "consumer", entry: "consumer.main" }

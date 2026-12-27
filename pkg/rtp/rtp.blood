@@ -1,0 +1,99 @@
+namespace phonehome.rtp
+
+@derive(Copy, Eq, Show)
+pub enum Error { Truncated, InvalidVersion, InvalidPayloadType, TooManySources, InvalidExtension, InvalidPadding, TooLarge }
+
+/// CSRC identifiers and extension bytes are kept in wire order.
+@derive(Eq)
+pub struct Header {
+    marker: bool
+    payload_type: u8
+    seq: u16
+    stamp: u32
+    source: u32
+    sources: Vec<u32> = []
+    extension_profile: Option<u16> = .None
+    extension: Vec<u8> = []
+    padding: u8 = 0
+}
+
+pub struct Packet { header: Header, payload: Vec<u8> }
+
+/// Produce an owned packet, with zero-filled padding and a final padding count.
+pub fn serialize(h: Header, payload: [u8]) -> std.bytes.Bytes fails { Error } {
+    if h.payload_type > 127 { fail .InvalidPayloadType }
+    if h.sources.len() > 15 { fail .TooManySources }
+    if h.extension.len() % 4 != 0 || (h.extension_profile is .None && !h.extension.is_empty()) {
+        fail .InvalidExtension
+    }
+    let first: u8 = 128 + h.sources.len().to_u8()
+    if h.padding > 0 { first = first + 32 }
+    let size = 12 + 4 * h.sources.len() + h.padding.to_u64() + payload.len()
+    if h.extension_profile is .Some(_) {
+        first = first + 16
+        size = size + 4 + h.extension.len()
+    }
+    if size > 65535 { fail .TooLarge }
+    let b = std.bytes.Bytes.with_capacity(size)
+    b.push_byte(first)
+    b.push_byte(if h.marker { h.payload_type + 128 } else { h.payload_type })
+    b.push_u16_be(h.seq)
+    b.push_u32_be(h.stamp)
+    b.push_u32_be(h.source)
+    for id in h.sources { b.push_u32_be(id) }
+    if h.extension_profile is .Some(profile) {
+        b.push_u16_be(profile)
+        b.push_u16_be((h.extension.len() / 4).to_u16())
+        b.push_bytes(h.extension)
+    }
+    b.push_bytes(payload)
+    if h.padding > 0 {
+        for _ in 1..h.padding.to_u64() { b.push_byte(0) }
+        b.push_byte(h.padding)
+    }
+    b
+}
+
+priv fn word(b: [u8], i: u64) -> u32 {
+    b[i].to_u32() * 256 + b[i + 1].to_u32()
+}
+
+priv fn dword(b: [u8], i: u64) -> u32 {
+    word(b, i) * 65536 + word(b, i + 2)
+}
+
+/// Decode a single bounded RTP v2 datagram. Payload is independent of the input buffer.
+pub fn parse(b: [u8]) -> Packet fails { Error } {
+    if b.len() > 65535 { fail .TooLarge }
+    if b.len() < 12 { fail .Truncated }
+    if b[0] / 64 != 2 { fail .InvalidVersion }
+    let count = (b[0] % 16).to_u64()
+    let pos = 12 + 4 * count
+    if pos > b.len() { fail .Truncated }
+    let sources: Vec<u32> = []
+    for i in 0..count { sources.push(dword(b, 12 + i * 4)) }
+    let profile: Option<u16> = .None
+    let extension: Vec<u8> = []
+    if b[0] / 16 % 2 == 1 {
+        if pos + 4 > b.len() { fail .Truncated }
+        profile = .Some(word(b, pos).to_u16())
+        let end = pos + 4 + word(b, pos + 2).to_u64() * 4
+        if end > b.len() { fail .InvalidExtension }
+        for i in (pos + 4)..end { extension.push(b[i]) }
+        pos = end
+    }
+    let padding: u8 = 0
+    if b[0] / 32 % 2 == 1 {
+        padding = b[b.len() - 1]
+        if padding == 0 || padding.to_u64() > b.len() - pos { fail .InvalidPadding }
+    }
+    let header = Header {
+        marker: b[1] >= 128, payload_type: b[1] % 128
+        seq: word(b, 2).to_u16(), stamp: dword(b, 4), source: dword(b, 8)
+        sources, extension_profile: profile, extension, padding
+    }
+    let end = b.len() - padding.to_u64()
+    let payload = Vec.with_capacity<u8>(end - pos)
+    for i in pos..end { payload.push(b[i]) }
+    Packet { header, payload }
+}

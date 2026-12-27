@@ -1,0 +1,66 @@
+namespace phonehome.g711
+
+/// G.711 mu-law, signed linear PCM input.
+pub fn encode(sample: i16) -> u8 {
+    let x = sample.to_i32()
+    let mag = if x < 0 { -x } else { x }
+    let biased = (if mag > 32635 { 32635 } else { mag }) + 132
+    let scale: i32 = 8
+    let segment: i32 = 0
+    for _ in 0..7 {
+        if biased < scale * 32 { break }
+        scale = scale * 2
+        segment = segment + 1
+    }
+    let mask: i32 = if x < 0 { 127 } else { 255 }
+    (mask - (segment * 16 + biased / scale - 16)).to_u8()
+}
+
+/// Decode one mu-law octet to signed linear PCM.
+pub fn decode(code: u8) -> i16 {
+    let n = 255 - code.to_i32()
+    let mag = 132 + (n % 16) * 8
+    for _ in 0..((n % 128) / 16) { mag = mag * 2 }
+    (if n >= 128 { 132 - mag } else { mag - 132 }).to_i16()
+}
+
+/// Allocate one mu-law byte per input sample.
+pub fn encode_frame(samples: [i16]) -> Vec<u8> {
+    let codes = Vec.with_capacity<u8>(samples.len())
+    for sample in samples { codes.push(encode(sample)) }
+    codes
+}
+
+/// Allocate one signed PCM sample per mu-law byte.
+pub fn decode_frame(codes: [u8]) -> Vec<i16> {
+    let samples = Vec.with_capacity<i16>(codes.len())
+    for code in codes { samples.push(decode(code)) }
+    samples
+}
+
+/// Encode one signed 16-bit sample using G.711 A-law.
+pub fn encode_alaw(sample: i16) -> u8 {
+    let x = sample.to_i32()
+    let mag = if x < 0 { -x - 1 } else { x }
+    let mask: u8 = if x < 0 { 85 } else { 213 }
+    let segment: i32 = 0
+    for _ in 0..7 {
+        if mag < 256 { break }
+        segment = segment + 1
+        if mag < 512 { break }
+        mag = mag / 2
+    }
+    mask ^ (segment * 16 + (mag / 16) % 16).to_u8()
+}
+
+/// Decode one A-law octet to signed linear PCM.
+pub fn decode_alaw(code: u8) -> i16 {
+    let bits = (code ^ 85).to_i32()
+    let segment = (bits / 16) % 8
+    let mag = (bits % 16) * 16 + 8
+    if segment > 0 {
+        mag = mag + 256
+        for _ in 1..segment { mag = mag * 2 }
+    }
+    (if bits >= 128 { mag } else { -mag }).to_i16()
+}

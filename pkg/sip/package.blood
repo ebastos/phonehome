@@ -1,0 +1,5 @@
+Package {
+    name: "phonehome.sip"
+    version: "0.1.0"
+    caps: []
+}

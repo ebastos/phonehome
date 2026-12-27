@@ -1,0 +1,36 @@
+namespace phonehome.sip
+
+priv fn request() -> Message {
+    Message { start: "INVITE sip:b@host SIP/2.0", via: "SIP/2.0/UDP host;branch=z9hG4bK1",
+        sender: "<sip:a@host>;tag=a", recipient: "<sip:b@host>", call_id: "123@host",
+        max_forwards: "69", cseq: "1 INVITE", content_type: "text/plain", body: "Olá" }
+}
+
+test "length is UTF-8 bytes and method matches CSeq" {
+    let msg = request()
+    let wire = serialize(msg)?
+    assert wire.contains("Content-Length: 4\r\n")
+    assert parse(wire)? == msg
+    assert (try { let _ = parse(wire.replace("1 INVITE", "1 BYE"))?; false } catch { Error.InvalidSequence => true, _ => ? })
+}
+
+test "SIP incomplete, mixed-case singleton duplicate and missing header" {
+    let wire = serialize(request())?
+    assert (try { let _ = parse("INVITE")?; false } catch { Error.Incomplete => true, _ => ? })
+    let twice = wire.replace("To:", "tO: other\r\nTo:")
+    assert (try { let _ = parse(twice)?; false } catch { Error.DuplicateHeader => true, _ => ? })
+    assert (try { let _ = parse(wire.replace("Via:", "X-Test:"))?; false } catch { Error.MissingHeader => true, _ => ? })
+}
+
+test "SIP limits and invalid fields" {
+    let msg = Message { sender: "a\r\nb", ..request() }
+    assert (try { let _ = serialize(msg)?; false } catch { Error.InvalidHeader => true, _ => ? })
+    let big = ""
+    for _ in 0..16 { big.push("a") }
+    for _ in 0..12 { big = "$big$big" }
+    assert (try { let _ = parse(big)?; false } catch { Error.TooLarge => true, _ => ? })
+    let headers = ""
+    for i in 0..65 { headers.push("X-$i: value\r\n") }
+    let wire = serialize(request())?.replace("Via:", "${headers}Via:")
+    assert (try { let _ = parse(wire)?; false } catch { Error.TooManyHeaders => true, _ => ? })
+}

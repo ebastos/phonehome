@@ -1,0 +1,10 @@
+Package {
+    name: "loopback"
+    entry: "loopback.main"
+    deps: [
+        Dep { name: "phonehome.g711", caps: [] }
+        Dep { name: "phonehome.sip", caps: [] }
+        Dep { name: "phonehome.sdp", caps: [] }
+        Dep { name: "phonehome.rtp", caps: [] }
+    ]
+}

@@ -1,0 +1,16 @@
+namespace phonehome.sdp
+
+test "SDP endpoint round trip including port limits" {
+    for port in [1u16, 5060, 65535] {
+        let addr = std.sys.SocketAddr.localhost(port)
+        assert parse(serialize(addr)?)? == addr
+    }
+}
+
+test "SDP ambiguous endpoint, inactive direction and wrong version" {
+    let wire = serialize(std.sys.SocketAddr.localhost(8000))?
+    let duplicate = wire.replace("t=0 0", "c=IN IP4 192.0.2.1\r\nt=0 0")
+    assert (try { let _ = parse(duplicate)?; false } catch { Error.DuplicateConnection => true, _ => ? })
+    assert (try { let _ = parse(wire.replace("sendrecv", "inactive"))?; false } catch { Error.UnsupportedMedia => true, _ => ? })
+    assert (try { let _ = parse(wire.replace("v=0", "v=1"))?; false } catch { Error.InvalidVersion => true, _ => ? })
+}

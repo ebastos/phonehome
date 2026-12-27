@@ -1,0 +1,14 @@
+namespace phonehome.g711
+
+test "all signed PCM inputs produce monotonic reconstructions" {
+    let prev_mu: i16 = -32768
+    let prev_a: i16 = -32768
+    for i in 0..65536 {
+        let x = (i.to_i32() - 32768).to_i16()
+        let mu = decode(encode(x))
+        let a = decode_alaw(encode_alaw(x))
+        assert mu >= prev_mu && a >= prev_a
+        prev_mu = mu
+        prev_a = a
+    }
+}

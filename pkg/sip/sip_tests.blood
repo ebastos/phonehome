@@ -1,0 +1,15 @@
+namespace phonehome.sip
+
+test "SIP preserves opaque body and normalizes header names" {
+    let wire = "SIP/2.0 200 OK\r\nvia: SIP/2.0/UDP localhost\r\nFrom: a\r\nTo: b\r\nCall-ID: x\r\nCSeq: 1 INVITE\r\nContent-Type: text/plain\r\nContent-Length: 6\r\n\r\na\r\n\r\nb"
+    let msg = parse(wire)?
+    assert msg.body == "a\r\n\r\nb"
+    assert parse(serialize(msg)?)? == msg
+}
+
+test "SIP rejects wrong length and duplicate Call-ID" {
+    let msg = "SIP/2.0 200 OK\r\nVia: SIP/2.0/UDP localhost\r\nFrom: <sip:a@localhost>\r\nTo: <sip:b@localhost>\r\nCall-ID: abc\r\nCSeq: 2 BYE\r\nContent-Length: 0\r\n\r\n"
+    assert parse(msg)?.call_id == "abc"
+    assert (try { let _ = parse(msg.replace("Length: 0", "Length: 1"))?; false } catch { Error.InvalidLength => true, _ => ? })
+    assert (try { let _ = parse(msg.replace("Call-ID:", "Call-ID: xyz\r\nCall-ID:"))?; false } catch { Error.DuplicateHeader => true, _ => ? })
+}

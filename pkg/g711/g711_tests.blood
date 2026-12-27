@@ -1,0 +1,21 @@
+namespace phonehome.g711
+
+test "PCMU reference values and all quantization levels" {
+    assert encode(0) == 255
+    assert encode(32767) == 128
+    assert encode(-32768) == 0
+    assert decode(128) == 32124
+    assert decode(0) == -32124
+    assert decode(127) == 0
+    for i in 0..256 {
+        let code = i.to_u8()
+        if code != 127 { assert encode(decode(code)) == code }
+    }
+}
+
+test "PCMU frame fixture" {
+    let pcm: Vec<i16> = [0, 32124, -32124, 7932, -7932]
+    let codes: Vec<u8> = [255, 128, 0, 160, 32]
+    assert encode_frame(pcm) == codes
+    assert decode_frame(codes) == pcm
+}

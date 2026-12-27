@@ -1,0 +1,89 @@
+namespace loopback
+
+@derive(Copy)
+pub enum DemoError { Timeout, UnexpectedPeer, ShortSend, WrongMessage, WrongMedia }
+
+priv fn local(fd: std.os.Fd) -> std.sys.SocketAddr needs { std.sys.Net } fails { std.sys.IoError } {
+    std.sys.SocketAddr.localhost(std.sys.Net.local_port(fd)?)
+}
+
+priv fn send(fd: std.os.Fd, dst: std.sys.SocketAddr, data: [u8]) needs { std.sys.Net } fails { std.sys.IoError, DemoError } {
+    if std.sys.Net.send_to(fd, dst, data)? != data.len() { fail .ShortSend }
+}
+
+priv fn receive(fd: std.os.Fd, peer: std.sys.SocketAddr) -> std.bytes.Bytes needs { std.sys.Net, std.sys.Clock } fails { std.sys.IoError, DemoError } {
+    let start = std.sys.Clock.now()
+    loop {
+        if std.sys.Net.readable(fd)? > 0 {
+            let buf = std.bytes.Bytes.new()
+            let info = std.sys.Net.recv_from(fd, mut buf, 8192)?
+            if info.addr != peer { fail .UnexpectedPeer }
+            return buf
+        }
+        if std.sys.Clock.now() - start >= 500000000 { fail .Timeout }
+        std.sys.Clock.sleep(std.time.millis(1))
+    }
+}
+
+priv fn deliver(a: std.os.Fd, b: std.os.Fd, msg: phonehome.sip.Message) -> phonehome.sip.Message needs { std.sys.Net, std.sys.Clock } fails { std.sys.IoError, Malformed, phonehome.sip.Error, DemoError } {
+    send(a, local(b)?, std.bytes.of_str(phonehome.sip.serialize(msg)?))?
+    let incoming = phonehome.sip.parse(receive(b, local(a)?)?.to_str()?)?
+    if incoming != msg { fail .WrongMessage }
+    incoming
+}
+
+priv fn stream(tx: std.os.Fd, rx: std.os.Fd, src: std.sys.SocketAddr, dst: std.sys.SocketAddr) needs { std.sys.Net, std.sys.Clock } fails { std.sys.IoError, phonehome.rtp.Error, DemoError } {
+    if src != local(tx)? || dst != local(rx)? { fail .UnexpectedPeer }
+    let tone: Vec<i16> = []
+    for i in 0..160 { tone.push(if i % 20 < 10 { 7932 } else { -7932 }) }
+    let payload = phonehome.g711.encode_frame(tone)
+    let start = std.sys.Clock.now()
+    for i in 0..50 {
+        let deadline = start + i * 20000000
+        let now = std.sys.Clock.now()
+        if now < deadline { std.sys.Clock.sleep(std.time.nanos(deadline - now)) }
+        let h = phonehome.rtp.Header {
+            marker: i == 0, payload_type: 0, seq: i.to_u16(), stamp: i.to_u32() * 160, source: 42
+        }
+        send(tx, dst, phonehome.rtp.serialize(h, payload)?)?
+        let packet = phonehome.rtp.parse(receive(rx, src)?)?
+        if packet.header != h || phonehome.g711.decode_frame(packet.payload) != tone { fail .WrongMedia }
+    }
+}
+
+pub fn demo() needs { std.sys.Net, std.sys.Clock } fails { std.sys.IoError, Malformed, phonehome.sip.Error, phonehome.sdp.Error, phonehome.rtp.Error, DemoError } {
+    let bind = std.sys.SocketAddr.localhost(0)
+    let a = std.sys.bind_udp(bind)?
+    defer std.sys.Net.close_quiet(move a)
+    let b = std.sys.bind_udp(bind)?
+    defer std.sys.Net.close_quiet(move b)
+    let tx = std.sys.bind_udp(bind)?
+    defer std.sys.Net.close_quiet(move tx)
+    let rx = std.sys.bind_udp(bind)?
+    defer std.sys.Net.close_quiet(move rx)
+
+    let caller = local(a)?.text()
+    let alice = "sip:alice@$caller"
+    let bob = "sip:bob@${local(b)?.text()}"
+    let via = "SIP/2.0/UDP $caller;branch=z9hG4bK${local(a)?.port()}"
+    let invite = deliver(a, b, phonehome.sip.Message {
+        max_forwards: "70", start: "INVITE $bob SIP/2.0", via: "${via}INVITE", sender: "<$alice>;tag=a", recipient: "<$bob>"
+        call_id: "${local(a)?.port()}@localhost", cseq: "1 INVITE", contact: "<$alice>"
+        content_type: "application/sdp", body: phonehome.sdp.serialize(local(tx)?)?
+    })?
+    let src = phonehome.sdp.parse(invite.body)?
+    let answer = deliver(b, a, phonehome.sip.Message {
+        max_forwards: "", start: "SIP/2.0 200 OK", recipient: "${invite.recipient};tag=b", contact: "<$bob>"
+        body: phonehome.sdp.serialize(local(rx)?)?, ..invite
+    })?
+    let dst = phonehome.sdp.parse(answer.body)?
+    let ack = deliver(a, b, phonehome.sip.Message {
+        max_forwards: "70", start: "ACK $bob SIP/2.0", via: "${via}ACK", cseq: "1 ACK"
+        body: "", content_type: "", contact: "", ..answer
+    })?
+    stream(tx, rx, src, dst)?
+    let bye = deliver(a, b, phonehome.sip.Message {
+        start: "BYE $bob SIP/2.0", via: "${via}BYE", cseq: "2 BYE", ..ack
+    })?
+    let _ = deliver(b, a, phonehome.sip.Message { max_forwards: "", start: "SIP/2.0 200 OK", ..bye })?
+}

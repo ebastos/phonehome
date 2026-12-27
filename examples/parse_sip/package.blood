@@ -1,0 +1,5 @@
+Package {
+    name: "parse_sip"
+    entry: "parse_sip.main"
+    deps: [Dep { name: "phonehome.sip", caps: [] }]
+}

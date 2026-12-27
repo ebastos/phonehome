@@ -1,0 +1,39 @@
+namespace phonehome.rtp
+
+test "RTP CSRC, extension and padding fixture" {
+    let wire: Vec<u8> = [177, 8, 255, 255, 255, 255, 255, 255, 0, 0, 0, 2,
+        0, 0, 0, 3, 190, 222, 0, 1, 1, 2, 3, 4, 9, 0, 0, 3]
+    let p = parse(wire)?
+    assert p.header.seq == 65535 && p.header.stamp == 4294967295
+    assert p.header.sources.len() == 1 && p.header.sources[0] == 3
+    assert p.header.extension_profile == .Some(48862)
+    assert p.header.extension.len() == 4 && p.header.padding == 3
+    assert p.payload.len() == 1 && p.payload[0] == 9
+    let out = serialize(p.header, p.payload)?
+    assert std.bytes.Bytes.into_vec(move out) == wire
+}
+
+test "RTP rejects invalid extension size and oversized padding" {
+    let wire: Vec<u8> = [144, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1]
+    assert (try { let _ = parse(wire)?; false } catch { Error.InvalidExtension => true, _ => ? })
+    wire[0] = 160
+    wire[15] = 5
+    assert (try { let _ = parse(wire)?; false } catch { Error.InvalidPadding => true, _ => ? })
+}
+
+test "RTP marker, payload types and variable lengths" (seed: u64) {
+    for pt in 0..128 {
+        let h = Header { marker: seed % 2 == 1, payload_type: pt.to_u8(), seq: pt.to_u16(),
+            stamp: seed.to_u32(), source: 0, padding: seed.to_u8() }
+        let data = Vec.filled<u8>(pt, 255)
+        let p = parse(serialize(h, data)?)?
+        assert p.header == h && p.payload == data
+    }
+}
+
+test "RTP serialization limits" {
+    let invalid = Header { marker: true, payload_type: 128, seq: 0, stamp: 0, source: 0 }
+    assert (try { let _ = serialize(invalid, [])?; false } catch { Error.InvalidPayloadType => true, _ => ? })
+    let h = Header { payload_type: 0, ..invalid }
+    assert (try { let _ = serialize(h, Vec.filled<u8>(65524, 1))?; false } catch { Error.TooLarge => true, _ => ? })
+}

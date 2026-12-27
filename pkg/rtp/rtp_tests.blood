@@ -1,0 +1,20 @@
+namespace phonehome.rtp
+
+test "RTP fixture with dynamic payload type, marker and opaque bytes" {
+    let wire: Vec<u8> = [128, 224, 18, 52, 1, 2, 3, 4, 255, 255, 255, 255, 9, 8, 7]
+    let h = Header { marker: true, payload_type: 96, seq: 4660, stamp: 16909060, source: 4294967295 }
+    let data: Vec<u8> = [9, 8, 7]
+    let parsed = parse(wire)?
+    assert parsed.header == h && parsed.payload == data
+    let encoded = serialize(h, data)?
+    assert std.bytes.Bytes.into_vec(move encoded) == wire
+}
+
+test "reject truncated and unsupported RTP headers" {
+    assert (try { let _ = parse([])?; false } catch { Error.Truncated => true, _ => ? })
+    for first in [64u8, 129, 144, 160] {
+        let bad = Vec.filled<u8>(12, 0)
+        bad[0] = first
+        assert (try { let _ = parse(bad)?; false } catch { Error.Truncated | Error.InvalidVersion | Error.InvalidPadding => true, _ => ? })
+    }
+}
