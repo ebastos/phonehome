@@ -1,10 +1,17 @@
 namespace decode_g711
 
+@derive(Copy)
+pub enum UsageError { InvalidArguments }
+
 /// Convert one bounded block of G.711 octets from stdin to signed PCM16LE.
-pub fn main() fails { std.sys.IoError } {
+pub fn main() fails { std.sys.IoError, UsageError } {
     provide { std.sys.Host } {
         let args = std.os.args()
-        let alaw = args.len() > 0 && args[0] == "alaw"
+        if args.len() > 1 || (args.len() == 1 && args[0] != "mulaw" && args[0] != "alaw") {
+            std.sys.Stdio.write_err_bytes(b"Usage: decode [mulaw|alaw]\n")?
+            fail UsageError.InvalidArguments
+        }
+        let alaw = args.len() == 1 && args[0] == "alaw"
         let input = std.sys.Stdio.read_all_bytes(1048576)?
         let out = std.bytes.Bytes.new()
         for code in input.view_of() {

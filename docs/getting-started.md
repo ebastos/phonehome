@@ -43,7 +43,8 @@ capability is needed to call the APIs.
 - `blood build parse_sip.main -o ./build/parse_sip`: normalize one supported
   message from stdin to stdout. This does not retain unknown headers.
 - `blood build decode_g711.main -o ./build/decode`: read up to 1 MiB of
-  mu-law data on stdin and emit raw signed 16-bit little-endian PCM. Pass
-  `alaw` as the first argument for A-law. No WAV header is emitted.
+  encoded data on stdin and emit raw signed 16-bit little-endian PCM. Pass
+  `mulaw` (default) or `alaw`. Unknown or extra arguments fail before input
+  is read. No WAV header is emitted.
 
 Create the build directory with `mkdir -p build` before using these outputs.
