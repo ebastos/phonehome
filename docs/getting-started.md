@@ -18,8 +18,9 @@ its temporary process. Do not enable local dependency fetching globally.
 After publication, replace the local Git URL with the published HTTPS Git
 URL and keep the same tag, path and name. Commit your application's
 `package.lock`. For a reproducible local installation exercise, run
-`bash scripts/consumer.sh` in the Phonehome checkout. It checks four
-isolated applications and builds and runs a fifth with all four imports.
+`bash scripts/consumer.sh` in the Phonehome checkout. It checks, builds
+and runs four isolated applications and a fifth with all four imports.
+Both the libraries and the test clients come from the committed tree.
 
 The complete example sources are executable documentation. See
 [the combined client](../tests/consumer/main.blood) and the four individual

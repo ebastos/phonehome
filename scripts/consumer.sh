@@ -6,7 +6,7 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 git clone -q --no-local --no-tags . "$tmp/repo"
 git -C "$tmp/repo" tag v0.1.0
-cp -R tests/consumer "$tmp/client"
+cp -R "$tmp/repo/tests/consumer" "$tmp/client"
 export BLOOD_PKG_CACHE="$tmp/cache" BLOOD_PKG_ALLOW_LOCAL=1
 for p in sip sdp rtp g711; do
     mkdir "$tmp/$p"
@@ -16,6 +16,9 @@ for p in sip sdp rtp g711; do
         cd "$tmp/$p"
         blood pkg add "file://$tmp/repo" --tag v0.1.0 --path "pkg/$p" --name "phonehome.$p"
         blood check --frozen
+        blood build consumer.main --frozen -o "$tmp/$p-client"
+        "$tmp/$p-client"
+        echo "Isolated $p consumer passed"
     )
 done
 cd "$tmp/client"
