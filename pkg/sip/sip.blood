@@ -5,6 +5,13 @@ const MAX_WIRE: u64 = 65535
 @derive(Copy, Eq, Show)
 pub enum Error { TooLarge, TooManyHeaders, Incomplete, InvalidStart, InvalidHeader, MissingHeader, DuplicateHeader, InvalidLength, InvalidSequence }
 
+/// RFC 3261 §7: preserve the complete reason phrase, including spaces.
+@derive(Eq)
+pub enum StartLine {
+    Request { method: str, target: str }
+    Response { status: u16, reason: str }
+}
+
 /// RFC 3261 §20.16: the sequence number is below 2^31.
 @derive(Eq)
 pub struct Sequence { number: u32, method: str }
@@ -12,7 +19,7 @@ pub struct Sequence { number: u32, method: str }
 /// Single Via, long header names, UTF-8 body. Body interpretation belongs to the caller.
 @derive(Eq)
 pub struct Message {
-    start: str
+    start: StartLine
     via: str
     sender: str
     recipient: str
@@ -61,18 +68,29 @@ priv fn parse_forwards(s: str) -> Option<u8> fails { Error } {
     .Some(n)
 }
 
-priv fn check_start(start: str, cseq: Sequence) fails { Error } {
-    let parts = start.split(" ")
-    if parts.len() < 3 { fail .InvalidStart }
-    if parts[0] == "SIP/2.0" {
-        if parts[1].len() != 3 || !digits(parts[1]) { fail .InvalidStart }
-        let status = std.num.parse_u16(parts[1]) ?? 0
-        if status < 100 || status > 699 { fail .InvalidStart }
-    } else {
-        if parts.len() != 3 || !token(parts[0]) || !parts[1].contains(":") || parts[2] != "SIP/2.0" {
-            fail .InvalidStart
-        }
-        if parts[0] != cseq.method { fail .InvalidSequence }
+priv fn parse_start(line: str) -> StartLine fails { Error } {
+    let first = line.split_once(" ") catch { std.NotFound {} => fail .InvalidStart }
+    let rest = first.after.split_once(" ") catch { std.NotFound {} => fail .InvalidStart }
+    if first.before == "SIP/2.0" {
+        if rest.before.len() != 3 || !digits(rest.before) { fail .InvalidStart }
+        let status = std.num.parse_u16(rest.before) catch { _ => fail .InvalidStart }
+        return .Response { status, reason: rest.after }
+    }
+    if rest.after != "SIP/2.0" { fail .InvalidStart }
+    .Request { method: first.before, target: rest.before }
+}
+
+priv fn check_start(start: StartLine, cseq: Sequence) fails { Error } {
+    match start {
+        .Request { method, target } => {
+            if method.len() + target.len() + "  SIP/2.0\r\n".len() > MAX_WIRE { fail .TooLarge }
+            if !token(method) || !clean(target) || target.contains(" ") || !target.contains(":") { fail .InvalidStart }
+            if method != cseq.method { fail .InvalidSequence }
+        },
+        .Response { status, reason } => {
+            if reason.len() + "SIP/2.0 000 \r\n".len() > MAX_WIRE { fail .TooLarge }
+            if status < 100 || status > 699 || !clean(reason) { fail .InvalidStart }
+        },
     }
 }
 
@@ -83,8 +101,6 @@ priv fn field(s: str) fails { Error } {
 }
 
 priv fn validate(m: Message) fails { Error } {
-    if m.start.len() > MAX_WIRE - 2 { fail .TooLarge }
-    if !clean(m.start) { fail .InvalidStart }
     field(m.via)?
     field(m.sender)?
     field(m.recipient)?
@@ -104,7 +120,10 @@ priv fn header(mut wire: str, name: str, value: str) fails { Error } {
 /// Encode a single SIP message. Content-Length counts UTF-8 bytes.
 pub fn serialize(m: Message) -> str fails { Error } {
     validate(m)?
-    let wire = "${m.start}\r\n"
+    let wire = match m.start {
+        .Request { method, target } => "$method $target SIP/2.0\r\n",
+        .Response { status, reason } => "SIP/2.0 $status $reason\r\n",
+    }
     header(mut wire, "Via", m.via)?
     if m.max_forwards is .Some(n) { header(mut wire, "Max-Forwards", "$n")? }
     header(mut wire, "From", m.sender)?
@@ -142,7 +161,7 @@ pub fn parse(wire: str) -> Message fails { Error } {
     let body = wire[end + 4..wire.len()].clone()
     if (headers.get("content-length") ?? "") != "${body.len()}" { fail .InvalidLength }
     let msg = Message {
-        start: lines[0].clone()
+        start: parse_start(lines[0])?
         via: headers.get("via") ?? ""
         sender: headers.get("from") ?? ""
         recipient: headers.get("to") ?? ""

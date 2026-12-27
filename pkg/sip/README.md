@@ -7,7 +7,11 @@ Parse one complete UTF-8 message with `phonehome.sip.parse(wire)` and write a `M
 
 65,535 bytes, 64 single-value headers, CRLF, explicit decimal Content-Length. Only the modeled headers survive parsing. Header names are case-insensitive; compact names, multiple Via fields, folding and streams are not supported. Not suitable for forwarding arbitrary messages.
 
-Migration: replace string CSeq with `Sequence { number: 1, method: "INVITE" }`
+Migration: replace a string start line with a `StartLine` (RFC 3261 §7):
+`.Request { method: "INVITE", target: "sip:b@host" }` or
+`.Response { status: 200, reason: "OK" }`. The request method must match
+CSeq. Status is 100 through 699; reason phrase spacing is preserved.
+Replace string CSeq with `Sequence { number: 1, method: "INVITE" }`
 (RFC 3261 §20.16, range 0 through 2147483647). Max-Forwards is now
 `Option<u8>` (§20.22): `.None` omits it, `.Some(0)` emits zero.
 Both numbers serialize in decimal without leading zeros.

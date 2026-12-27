@@ -1,7 +1,7 @@
 namespace phonehome.sip
 
 priv fn request() -> Message {
-    Message { start: "INVITE sip:b@host SIP/2.0", via: "SIP/2.0/UDP host;branch=z9hG4bK1",
+    Message { start: .Request { method: "INVITE", target: "sip:b@host" }, via: "SIP/2.0/UDP host;branch=z9hG4bK1",
         sender: "<sip:a@host>;tag=a", recipient: "<sip:b@host>", call_id: "123@host",
         max_forwards: .Some(69), cseq: Sequence { number: 1, method: "INVITE" }, content_type: "text/plain", body: "Olá" }
 }
@@ -12,6 +12,20 @@ test "length is UTF-8 bytes and method matches CSeq" {
     assert wire.contains("Content-Length: 4\r\n")
     assert parse(wire)? == msg
     assert (try { let _ = parse(wire.replace("1 INVITE", "1 BYE"))?; false } catch { Error.InvalidSequence => true, _ => ? })
+}
+
+test "SIP typed start lines preserve response reasons and enforce the profile" {
+    let wire = "SIP/2.0 404 Not  Found\r\nVia: x\r\nFrom: a\r\nTo: b\r\nCall-ID: x\r\nCSeq: 0 BYE\r\nContent-Length: 0\r\n\r\n"
+    let msg = parse(wire)?
+    assert msg.start == .Response { status: 404, reason: "Not  Found" }
+    assert msg.cseq.number == 0 && serialize(msg)? == wire
+    for line in ["SIP/2.0 099 Bad", "SIP/2.0 700 Bad", "SIP/2.0 20 OK", "BYE x SIP/2.0", "BYE sip:x SIP/1.0"] {
+        assert (try { let _ = parse(wire.replace("SIP/2.0 404 Not  Found", line))?; false } catch { Error.InvalidStart => true, _ => ? })
+    }
+    let bad = Message { start: .Response { status: 200, reason: "OK\r\nVia: x" }, ..request() }
+    assert (try { let _ = serialize(bad)?; false } catch { Error.InvalidStart => true, _ => ? })
+    let spaced = Message { start: .Request { method: "INVITE", target: "sip:b host" }, ..request() }
+    assert (try { let _ = serialize(spaced)?; false } catch { Error.InvalidStart => true, _ => ? })
 }
 
 test "SIP numeric headers distinguish zero and absence and validate ranges" {
