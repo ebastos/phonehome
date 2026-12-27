@@ -1,0 +1,15 @@
+# phonehome.sip: SIP datagrams
+
+Install from the tagged Git checkout using [the setup guide](../../docs/getting-started.md):
+`blood pkg add "file://$PHONEHOME" --tag v0.1.0 --path pkg/sip --name phonehome.sip`.
+
+Parse one complete UTF-8 message with `phonehome.sip.parse(wire)` and write a `Message` with `serialize(msg)`. Required fields: start, via, sender, recipient, call_id and cseq. Optional fields: contact, content_type, max_forwards and body. Supply Max-Forwards for requests. A body needs Content-Type. Content-Length is computed in bytes.
+
+65,535 bytes, 64 single-value headers, CRLF, explicit decimal Content-Length. Only the modeled headers survive parsing. Header names are case-insensitive; compact names, multiple Via fields, folding and streams are not supported. Not suitable for forwarding arbitrary messages.
+
+Error: TooLarge, TooManyHeaders, Incomplete, InvalidStart, InvalidHeader, MissingHeader, DuplicateHeader, InvalidLength or InvalidSequence.
+
+[Minimal standalone program](../../tests/isolated/sip.blood) and [protocol reference: RFC 3261](https://www.rfc-editor.org/rfc/rfc3261).
+Inputs are borrowed; outputs are owned. Calls maintain no shared state and
+require no host services, so independent callers need no library-level lock.
+The caller owns I/O, concurrency and resource limits.
