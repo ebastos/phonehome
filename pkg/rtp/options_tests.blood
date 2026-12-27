@@ -41,6 +41,19 @@ test "RTP marker, payload types and variable lengths" (seed: u64) {
     }
 }
 
+test "RTP CSRC count occupies only the low four bits" {
+    let sources: Vec<u32> = []
+    for i in 0..15 { sources.push(0x12345678u32 + i.to_u32()) }
+    let h = Header { marker: true, payload_type: 127, seq: 1, stamp: 2, source: 3, sources }
+    let encoded = serialize(h, [])?
+    let wire = std.bytes.Bytes.into_vec(move encoded)
+    assert wire[0] == 0x8F && wire[1] == 0xFF && wire.len() == 72
+    assert wire[15] == 0x78 && wire[71] == 0x86
+    assert parse(wire)?.header == h
+    let too_many = Header { sources: Vec.filled<u32>(16, 0), ..h }
+    assert (try { let _ = serialize(too_many, [])?; false } catch { Error.TooManySources => true, _ => ? })
+}
+
 test "RTP serialization limits" {
     let invalid = Header { marker: true, payload_type: 128, seq: 0, stamp: 0, source: 0 }
     assert (try { let _ = serialize(invalid, [])?; false } catch { Error.InvalidPayloadType => true, _ => ? })
