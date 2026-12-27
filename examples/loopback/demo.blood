@@ -1,5 +1,12 @@
 namespace loopback
 
+const PCMU_HZ: u64 = 8000
+const FRAME_MS: u64 = 20
+const FRAME_SAMPLES: u64 = PCMU_HZ * FRAME_MS / 1000
+const FRAME_NS: u64 = FRAME_MS * 1000000
+const PACKETS: u64 = 1000 / FRAME_MS
+const TONE_PERIOD: u64 = PCMU_HZ / 400
+
 @derive(Copy)
 pub enum DemoError { Timeout, UnexpectedPeer, ShortSend, WrongMessage, WrongMedia }
 
@@ -35,15 +42,15 @@ priv fn deliver(a: std.os.Fd, b: std.os.Fd, msg: phonehome.sip.Message) -> phone
 priv fn stream(tx: std.os.Fd, rx: std.os.Fd, src: std.sys.SocketAddr, dst: std.sys.SocketAddr) needs { std.sys.Net, std.sys.Clock } fails { std.sys.IoError, phonehome.rtp.Error, DemoError } {
     if src != local(tx)? || dst != local(rx)? { fail .UnexpectedPeer }
     let tone: Vec<i16> = []
-    for i in 0..160 { tone.push(if i % 20 < 10 { 7932 } else { -7932 }) }
+    for i in 0..FRAME_SAMPLES { tone.push(if i % TONE_PERIOD < TONE_PERIOD / 2 { 7932 } else { -7932 }) }
     let payload = phonehome.g711.encode_frame(tone)
     let start = std.sys.Clock.now()
-    for i in 0..50 {
-        let deadline = start + i * 20000000
+    for i in 0..PACKETS {
+        let deadline = start + i * FRAME_NS
         let now = std.sys.Clock.now()
         if now < deadline { std.sys.Clock.sleep(std.time.nanos(deadline - now)) }
         let h = phonehome.rtp.Header {
-            marker: i == 0, payload_type: 0, seq: i.to_u16(), stamp: i.to_u32() * 160, source: 42
+            marker: i == 0, payload_type: 0, seq: i.to_u16(), stamp: (i * FRAME_SAMPLES).to_u32(), source: 42
         }
         send(tx, dst, phonehome.rtp.serialize(h, payload)?)?
         let packet = phonehome.rtp.parse(receive(rx, src)?)?

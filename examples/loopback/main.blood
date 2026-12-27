@@ -3,6 +3,7 @@ namespace loopback
 pub fn main() fails { std.sys.IoError, Malformed, phonehome.sip.Error, phonehome.sdp.Error, phonehome.rtp.Error, DemoError } {
     provide { std.sys.Host } {
         demo()?
-        std.sys.Stdio.write_out("Loopback OK: INVITE / 200 / ACK, 50 PCMU packets (8000 samples), BYE / 200\n")?
+        let samples = PACKETS * FRAME_SAMPLES
+        std.sys.Stdio.write_out("Loopback OK: INVITE / 200 / ACK, $PACKETS PCMU packets ($samples samples), BYE / 200\n")?
     }
 }
