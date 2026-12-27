@@ -37,8 +37,9 @@ shows how to compose all four packages using only their public interfaces.
 
 ## Development
 
-Run `bash scripts/check.sh` on a clean commit. Run `bash scripts/interop.sh`
-with Node and FFmpeg installed for an independent audio comparison.
+Run `bash scripts/check.sh` on a clean commit with Node.js installed for
+the JSON lint gate. Run `bash scripts/interop.sh` with Node.js and FFmpeg
+installed for an independent audio comparison.
 Read [CONTRIBUTING.md](CONTRIBUTING.md) before changing the API.
 
 Licensed under [Apache-2.0](LICENSE). See [SECURITY.md](SECURITY.md)
