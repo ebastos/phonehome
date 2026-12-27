@@ -16,6 +16,10 @@ proxy, a softphone, a full SDP negotiator or a secure media stack.
 | [phonehome.rtp](pkg/rtp/README.md) | RTP v2 headers and opaque bytes | [Read a packet](tests/isolated/rtp.blood) |
 | [phonehome.g711](pkg/g711/README.md) | Mu-law and A-law | [PCM16LE decoder](examples/decode_g711/main.blood) |
 
+**SDP line endings:** Use CRLF (`\r\n`) between lines. The parser rejects
+bare CR or LF, even in fields it otherwise ignores. The final line does
+not need a trailing CRLF. See the [SDP profile](pkg/sdp/README.md#line-endings-in-the-phonehome-profile).
+
 ## Try it
 
 Use Blood 0.0.25 and Clang. Run these from the checkout:

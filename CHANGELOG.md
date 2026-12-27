@@ -8,8 +8,9 @@
 - Breaking: RTP Header replaces extension_profile and the byte vector
   with one optional [Extension](pkg/rtp/README.md).
 - SIP enforces its datagram limit separately on input and normalized output.
-- SDP rejects stray CR or LF characters that could hide an inactive stream.
-  A final line without a terminator is still accepted.
+- SDP now returns `UnsupportedMedia` for a bare CR or LF after the required
+  `v=0\r\n` prefix. This prevents malformed line endings from hiding
+  `a=inactive`. Use CRLF between lines; the final CRLF remains optional.
 - External package checks now execute all four standalone clients.
 
 ## 0.1.0 (local release candidate)
