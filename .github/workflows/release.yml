@@ -1,0 +1,24 @@
+name: Release candidate
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    uses: ./.github/workflows/ci.yml
+  archive:
+    needs: verify
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: bash scripts/archive.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: phonehome-source
+          path: |
+            build/*.tar.gz
+            build/*.sha256

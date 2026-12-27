@@ -20,17 +20,17 @@ pub struct Message {
 
 priv fn digits(s: str) -> bool {
     if s.is_empty() { return false }
-    for c in s.chars() { if c < 48 || c > 57 { return false } }
+    for i in 0..s.len() { if !std.text.is_ascii_digit(s.byte(i)) { return false } }
     true
 }
 
 priv fn token(s: str) -> bool {
     if s.is_empty() { return false }
-    for c in s.chars() {
-        if (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) { continue }
-        if c == 45 || c == 46 || c == 95 || c == 33 || c == 37 || c == 42 || c == 43 ||
-            c == 96 || c == 39 || c == 126 { continue }
-        return false
+    let punctuation = "-._!%*+`'~"
+    for i in 0..s.len() {
+        let b = s.byte(i)
+        if std.text.is_ascii_alnum(b) { continue }
+        if b >= 128 || !punctuation.contains(s[i..i + 1]) { return false }
     }
     true
 }
@@ -58,15 +58,24 @@ priv fn check_start(start: str, cseq: str) fails { Error } {
     }
 }
 
+priv fn field(s: str) fails { Error } {
+    if s.is_empty() { fail .MissingHeader }
+    if !clean(s) || s != s.trim() { fail .InvalidHeader }
+}
+
 priv fn validate(m: Message) fails { Error } {
     if m.start.len() + m.via.len() + m.sender.len() + m.recipient.len() + m.call_id.len() +
         m.cseq.len() + m.content_type.len() + m.contact.len() + m.max_forwards.len() + m.body.len() > 65535 {
         fail .TooLarge
     }
-    if !clean(m.start) || !clean(m.via) || !clean(m.sender) || !clean(m.recipient) ||
-        !clean(m.call_id) || !clean(m.cseq) || !clean(m.contact) || !clean(m.content_type) { fail .InvalidHeader }
-    if m.via.trim().is_empty() || m.sender.trim().is_empty() || m.recipient.trim().is_empty() ||
-        m.call_id.trim().is_empty() || (!m.body.is_empty() && m.content_type.trim().is_empty()) { fail .MissingHeader }
+    if !clean(m.start) { fail .InvalidStart }
+    field(m.via)?
+    field(m.sender)?
+    field(m.recipient)?
+    field(m.call_id)?
+    field(m.cseq)?
+    if !m.contact.is_empty() { field(m.contact)? }
+    if !m.body.is_empty() || !m.content_type.is_empty() { field(m.content_type)? }
     if !m.max_forwards.is_empty() && (!digits(m.max_forwards) || (std.num.parse_u16(m.max_forwards) ?? 256) > 255) {
         fail .InvalidHeader
     }

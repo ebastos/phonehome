@@ -17,7 +17,7 @@ priv fn audio_port(line: str) -> u16 fails { Error } {
     if fields.len() != 4 || fields[0] != "m=audio" || fields[2] != "RTP/AVP" || fields[3] != "0" {
         fail .UnsupportedMedia
     }
-    for c in fields[1].chars() { if c < 48 || c > 57 { fail .InvalidPort } }
+    for i in 0..fields[1].len() { if !std.text.is_ascii_digit(fields[1].byte(i)) { fail .InvalidPort } }
     let port = std.num.parse_u16(fields[1]) ?? 0
     if port == 0 { fail .InvalidPort }
     port

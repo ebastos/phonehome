@@ -1,0 +1,6 @@
+namespace consumer
+
+pub fn main() fails { phonehome.rtp.Error } {
+    let p = phonehome.rtp.parse([128u8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])?
+    assert p.payload.is_empty()
+}

@@ -1,0 +1,5 @@
+namespace consumer
+
+pub fn main() fails { phonehome.sdp.Error } {
+    assert phonehome.sdp.parse("v=0\r\nc=IN IP4 127.0.0.1\r\nm=audio 9000 RTP/AVP 0\r\n")?.port() == 9000
+}

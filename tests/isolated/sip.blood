@@ -1,0 +1,6 @@
+namespace consumer
+
+pub fn main() fails { phonehome.sip.Error } {
+    let msg = phonehome.sip.parse("SIP/2.0 200 OK\r\nVia: host\r\nFrom: a\r\nTo: b\r\nCall-ID: x\r\nCSeq: 1 BYE\r\nContent-Length: 0\r\n\r\n")?
+    assert msg.call_id == "x"
+}

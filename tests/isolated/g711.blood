@@ -1,0 +1,5 @@
+namespace consumer
+
+pub fn main() {
+    assert phonehome.g711.encode(0) == 255
+}

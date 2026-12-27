@@ -8,6 +8,16 @@ git clone -q --no-local --no-tags . "$tmp/repo"
 git -C "$tmp/repo" tag v0.1.0
 cp -R tests/consumer "$tmp/client"
 export BLOOD_PKG_CACHE="$tmp/cache" BLOOD_PKG_ALLOW_LOCAL=1
+for p in sip sdp rtp g711; do
+    mkdir "$tmp/$p"
+    cp "$tmp/client/package.blood" "$tmp/$p/"
+    cp "$tmp/repo/tests/isolated/$p.blood" "$tmp/$p/main.blood"
+    (
+        cd "$tmp/$p"
+        blood pkg add "file://$tmp/repo" --tag v0.1.0 --path "pkg/$p" --name "phonehome.$p"
+        blood check --frozen
+    )
+done
 cd "$tmp/client"
 for p in sip sdp rtp g711; do
     blood pkg add "file://$tmp/repo" --tag v0.1.0 --path "pkg/$p" --name "phonehome.$p"
