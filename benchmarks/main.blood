@@ -1,7 +1,9 @@
 namespace perf
 
+const ITERATIONS: u64 = 10000
+
 priv fn report(name: str, start: u64, total: u64) needs { std.sys.Stdio } fails { std.sys.IoError } {
-    let ns = (std.perf.now_ns() - start) / 10000
+    let ns = (std.perf.now_ns() - start) / ITERATIONS
     std.sys.Stdio.write_out("$name: $ns ns/op (checksum $total)\n")?
 }
 
@@ -10,11 +12,11 @@ pub fn main() fails { std.sys.IoError, phonehome.rtp.Error, phonehome.sip.Error,
         let msg = "SIP/2.0 200 OK\r\nVia: SIP/2.0/UDP host\r\nFrom: a\r\nTo: b\r\nCall-ID: abc\r\nCSeq: 2 BYE\r\nContent-Length: 0\r\n\r\n"
         let start = std.perf.now_ns()
         let total: u64 = 0
-        for _ in 0..10000 { total = total + phonehome.sip.parse(msg)?.call_id.len() }
+        for _ in 0..ITERATIONS { total = total + phonehome.sip.parse(msg)?.call_id.len() }
         report("SIP parse", start, total)?
         start = std.perf.now_ns()
         total = 0
-        for _ in 0..10000 {
+        for _ in 0..ITERATIONS {
             let addr = phonehome.sdp.parse("v=0\r\nc=IN IP4 192.0.2.1\r\nm=audio 9000 RTP/AVP 0\r\n")?
             total = total + addr.port().to_u64()
         }
@@ -22,7 +24,7 @@ pub fn main() fails { std.sys.IoError, phonehome.rtp.Error, phonehome.sip.Error,
         let samples = Vec.filled<i16>(160, 7932)
         start = std.perf.now_ns()
         total = 0
-        for i in 0..10000 {
+        for i in 0..ITERATIONS {
             let frame = phonehome.g711.encode_frame(samples)
             total = total + frame[i % 160].to_u64()
         }
@@ -30,7 +32,7 @@ pub fn main() fails { std.sys.IoError, phonehome.rtp.Error, phonehome.sip.Error,
         let payload = phonehome.g711.encode_frame(samples)
         start = std.perf.now_ns()
         total = 0
-        for i in 0..10000 {
+        for i in 0..ITERATIONS {
             let h = phonehome.rtp.Header { marker: false, payload_type: 0, seq: i.to_u16(), stamp: i.to_u32() * 160, source: 1 }
             let packet = phonehome.rtp.parse(phonehome.rtp.serialize(h, payload)?)?
             total = total + packet.header.seq.to_u64()
