@@ -94,26 +94,18 @@ priv fn check_start(start: StartLine, cseq: Sequence) fails { Error } {
     }
 }
 
-priv fn field(s: str) fails { Error } {
-    if s.len() > MAX_WIRE { fail .TooLarge }
-    if s.is_empty() { fail .MissingHeader }
-    if !clean(s) || s != s.trim() { fail .InvalidHeader }
-}
-
+/// Shared message rules. Header syntax is checked once at each wire boundary.
 priv fn validate(m: Message) fails { Error } {
-    field(m.via)?
-    field(m.sender)?
-    field(m.recipient)?
-    field(m.call_id)?
+    if m.via.is_empty() || m.sender.is_empty() || m.recipient.is_empty() || m.call_id.is_empty() ||
+        (!m.body.is_empty() && m.content_type.is_empty()) { fail .MissingHeader }
     if m.cseq.method.len() > MAX_WIRE { fail .TooLarge }
     if m.cseq.number >= 2147483648 || !token(m.cseq.method) { fail .InvalidSequence }
-    if !m.contact.is_empty() { field(m.contact)? }
-    if !m.body.is_empty() || !m.content_type.is_empty() { field(m.content_type)? }
     check_start(m.start, m.cseq)?
 }
 
 priv fn header(mut wire: str, name: str, value: str) fails { Error } {
     if wire.len() + name.len() + 4 + value.len() > MAX_WIRE { fail .TooLarge }
+    if !clean(value) || value != value.trim() { fail .InvalidHeader }
     wire.push("$name: $value\r\n")
 }
 

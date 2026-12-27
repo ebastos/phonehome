@@ -19,7 +19,9 @@ test "SIP typed start lines preserve response reasons and enforce the profile" {
     let msg = parse(wire)?
     assert msg.start == .Response { status: 404, reason: "Not  Found" }
     assert msg.cseq.number == 0 && serialize(msg)? == wire
-    for line in ["SIP/2.0 099 Bad", "SIP/2.0 700 Bad", "SIP/2.0 20 OK", "BYE x SIP/2.0", "BYE sip:x SIP/1.0"] {
+    let empty = wire.replace("404 Not  Found", "200 ")
+    assert serialize(parse(empty)?)? == empty
+    for line in ["SIP/2.0 200", "SIP/2.0 099 Bad", "SIP/2.0 700 Bad", "SIP/2.0 20 OK", "BYE x SIP/2.0", "BYE sip:x SIP/1.0"] {
         assert (try { let _ = parse(wire.replace("SIP/2.0 404 Not  Found", line))?; false } catch { Error.InvalidStart => true, _ => ? })
     }
     let bad = Message { start: .Response { status: 200, reason: "OK\r\nVia: x" }, ..request() }
@@ -66,8 +68,20 @@ test "SIP limits original and normalized wire bytes independently" {
     let compact = head.replace("Via: x", "Via:x")
     let expanded = parse("$compact${n + 1}\r\n\r\n${body}x")?
     assert (try { let _ = serialize(expanded)?; false } catch { Error.TooLarge => true, _ => ? })
-    let oversized = Message { via: std.text.repeat("v", 65536), ..msg }
+    let oversized = Message { via: std.text.repeat("v", 65530), ..request() }
     assert (try { let _ = serialize(oversized)?; false } catch { Error.TooLarge => true, _ => ? })
+}
+
+test "SIP validates header syntax at both boundaries and content type on both paths" {
+    let wire = serialize(request())?
+    let invalid = wire.replace("Via:", "X-Extra: a\tb\r\nVia:")
+    assert (try { let _ = parse(invalid)?; false } catch { Error.InvalidHeader => true, _ => ? })
+    let bad = Message { contact: " trailing ", ..request() }
+    assert (try { let _ = serialize(bad)?; false } catch { Error.InvalidHeader => true, _ => ? })
+    let missing = Message { content_type: "", ..request() }
+    assert (try { let _ = serialize(missing)?; false } catch { Error.MissingHeader => true, _ => ? })
+    let absent = wire.replace("Content-Type: text/plain\r\n", "")
+    assert (try { let _ = parse(absent)?; false } catch { Error.MissingHeader => true, _ => ? })
 }
 
 test "SIP limits and invalid fields" {
