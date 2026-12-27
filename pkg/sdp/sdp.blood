@@ -23,6 +23,17 @@ priv fn audio_port(line: str) -> u16 fails { Error } {
     port
 }
 
+priv fn connection(line: str, previous: Option<std.sys.Ipv4Addr>) -> std.sys.Ipv4Addr fails { Error } {
+    if previous is .Some(_) { fail .DuplicateConnection }
+    if !line.starts_with("c=IN IP4 ") { fail .InvalidAddress }
+    std.sys.Ipv4Addr.parse(line[9..line.len()]) catch { Malformed { .. } => fail .InvalidAddress }
+}
+
+priv fn check_attribute(line: str) fails { Error } {
+    if line.starts_with("a=rtpmap:") && line != "a=rtpmap:0 PCMU/8000" { fail .UnsupportedMedia }
+    if line == "a=inactive" || line == "a=sendonly" || line == "a=recvonly" { fail .UnsupportedMedia }
+}
+
 /// Extract one PCMU destination. This is not a full SDP session validator.
 pub fn parse(body: str) -> std.sys.SocketAddr fails { Error } {
     if body.len() > 16384 { fail .TooLarge }
@@ -31,17 +42,13 @@ pub fn parse(body: str) -> std.sys.SocketAddr fails { Error } {
     let port: u16 = 0
     for line in body.split("\r\n") {
         if line.starts_with("c=") {
-            if host is .Some(_) { fail .DuplicateConnection }
-            if !line.starts_with("c=IN IP4 ") { fail .InvalidAddress }
-            let addr = std.sys.Ipv4Addr.parse(line[9..line.len()]) catch { Malformed { .. } => fail .InvalidAddress }
-            host = .Some(addr)
+            host = .Some(connection(line, host)?)
         }
         if line.starts_with("m=") {
             if port != 0 { fail .UnsupportedMedia }
             port = audio_port(line)?
         }
-        if line.starts_with("a=rtpmap:") && line != "a=rtpmap:0 PCMU/8000" { fail .UnsupportedMedia }
-        if line == "a=inactive" || line == "a=sendonly" || line == "a=recvonly" { fail .UnsupportedMedia }
+        check_attribute(line)?
     }
     let .Some(ip) = host else { fail .InvalidAddress }
     if port == 0 { fail .MissingMedia }

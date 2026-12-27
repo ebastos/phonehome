@@ -31,20 +31,22 @@ pub struct Header {
 
 pub struct Packet { header: Header, payload: Vec<u8> }
 
-/// Produce an owned packet, with zero-filled padding and a final padding count.
-pub fn serialize(h: Header, payload: [u8]) -> std.bytes.Bytes fails { Error } {
+priv fn packet_size(h: Header, payload_len: u64) -> u64 fails { Error } {
     if h.payload_type > PAYLOAD_MASK { fail .InvalidPayloadType }
     if h.sources.len() > CSRC_MASK.to_u64() { fail .TooManySources }
-    let first = VERSION_2 | h.sources.len().to_u8()
-    if h.padding > 0 { first = first | PADDING_FLAG }
-    let size = 12 + 4 * h.sources.len() + h.padding.to_u64() + payload.len()
+    let size = 12 + 4 * h.sources.len() + h.padding.to_u64() + payload_len
     if h.extension is .Some(ext) {
         if ext.data.len() % 4 != 0 { fail .InvalidExtension }
-        first = first | EXTENSION_FLAG
         size = size + 4 + ext.data.len()
     }
     if size > 65535 { fail .TooLarge }
-    let b = std.bytes.Bytes.with_capacity(size)
+    size
+}
+
+priv fn write_header(mut b: std.bytes.Bytes, h: Header) {
+    let first = VERSION_2 | h.sources.len().to_u8()
+    if h.padding > 0 { first = first | PADDING_FLAG }
+    if h.extension is .Some(_) { first = first | EXTENSION_FLAG }
     b.push_byte(first)
     b.push_byte(if h.marker { h.payload_type | MARKER_FLAG } else { h.payload_type })
     b.push_u16_be(h.seq)
@@ -56,6 +58,12 @@ pub fn serialize(h: Header, payload: [u8]) -> std.bytes.Bytes fails { Error } {
         b.push_u16_be((ext.data.len() / 4).to_u16())
         b.push_bytes(ext.data)
     }
+}
+
+/// Produce an owned packet, with zero-filled padding and a final padding count.
+pub fn serialize(h: Header, payload: [u8]) -> std.bytes.Bytes fails { Error } {
+    let b = std.bytes.Bytes.with_capacity(packet_size(h, payload.len())?)
+    write_header(mut b, h)
     b.push_bytes(payload)
     if h.padding > 0 {
         for _ in 1..h.padding.to_u64() { b.push_byte(0) }
@@ -64,8 +72,7 @@ pub fn serialize(h: Header, payload: [u8]) -> std.bytes.Bytes fails { Error } {
     b
 }
 
-/// Decode a single bounded RTP v2 datagram. Payload is independent of the input buffer.
-pub fn parse(b: [u8]) -> Packet fails { Error } {
+priv fn parse_sources(b: [u8]) -> Vec<u32> fails { Error } {
     if b.len() > 65535 { fail .TooLarge }
     if b.len() < 12 { fail .Truncated }
     if (b[0] & VERSION_MASK) != VERSION_2 { fail .InvalidVersion }
@@ -74,22 +81,36 @@ pub fn parse(b: [u8]) -> Packet fails { Error } {
     if pos > b.len() { fail .Truncated }
     let sources: Vec<u32> = []
     for i in 0..count { sources.push(std.bytes.load_u32_be(b, 12 + i * 4)) }
-    let extension: Option<Extension> = .None
-    if (b[0] & EXTENSION_FLAG) != 0 {
-        if pos + 4 > b.len() { fail .Truncated }
-        let profile = std.bytes.load_u16_be(b, pos)
-        let end = pos + 4 + std.bytes.load_u16_be(b, pos + 2).to_u64() * 4
-        if end > b.len() { fail .InvalidExtension }
-        let data = Vec.with_capacity<u8>(end - pos - 4)
-        for i in (pos + 4)..end { data.push(b[i]) }
-        extension = .Some(Extension { profile, data })
-        pos = end
-    }
+    sources
+}
+
+priv fn parse_extension(b: [u8], mut pos: u64) -> Option<Extension> fails { Error } {
+    if (b[0] & EXTENSION_FLAG) == 0 { return .None }
+    if pos + 4 > b.len() { fail .Truncated }
+    let profile = std.bytes.load_u16_be(b, pos)
+    let end = pos + 4 + std.bytes.load_u16_be(b, pos + 2).to_u64() * 4
+    if end > b.len() { fail .InvalidExtension }
+    let data = Vec.with_capacity<u8>(end - pos - 4)
+    for i in (pos + 4)..end { data.push(b[i]) }
+    pos = end
+    .Some(Extension { profile, data })
+}
+
+priv fn parse_padding(b: [u8], pos: u64) -> u8 fails { Error } {
     let padding: u8 = 0
     if (b[0] & PADDING_FLAG) != 0 {
         padding = b[b.len() - 1]
         if padding == 0 || padding.to_u64() > b.len() - pos { fail .InvalidPadding }
     }
+    padding
+}
+
+/// Decode a single bounded RTP v2 datagram. Payload is independent of the input buffer.
+pub fn parse(b: [u8]) -> Packet fails { Error } {
+    let sources = parse_sources(b)?
+    let pos = 12 + 4 * sources.len()
+    let extension = parse_extension(b, mut pos)?
+    let padding = parse_padding(b, pos)?
     let header = Header {
         marker: (b[1] & MARKER_FLAG) != 0, payload_type: b[1] & PAYLOAD_MASK
         seq: std.bytes.load_u16_be(b, 2), stamp: std.bytes.load_u32_be(b, 4), source: std.bytes.load_u32_be(b, 8)

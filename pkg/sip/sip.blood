@@ -80,11 +80,15 @@ priv fn parse_start(line: str) -> StartLine fails { Error } {
     .Request { method: first.before, target: rest.before }
 }
 
+priv fn valid_target(target: str) -> bool {
+    clean(target) && !target.contains(" ") && target.contains(":")
+}
+
 priv fn check_start(start: StartLine, cseq: Sequence) fails { Error } {
     match start {
         .Request { method, target } => {
             if method.len() + target.len() + "  SIP/2.0\r\n".len() > MAX_WIRE { fail .TooLarge }
-            if !token(method) || !clean(target) || target.contains(" ") || !target.contains(":") { fail .InvalidStart }
+            if !token(method) || !valid_target(target) { fail .InvalidStart }
             if method != cseq.method { fail .InvalidSequence }
         },
         .Response { status, reason } => {
@@ -109,13 +113,7 @@ priv fn header(mut wire: str, name: str, value: str) fails { Error } {
     wire.push("$name: $value\r\n")
 }
 
-/// Encode a single SIP message. Content-Length counts UTF-8 bytes.
-pub fn serialize(m: Message) -> str fails { Error } {
-    validate(m)?
-    let wire = match m.start {
-        .Request { method, target } => "$method $target SIP/2.0\r\n",
-        .Response { status, reason } => "SIP/2.0 $status $reason\r\n",
-    }
+priv fn write_headers(mut wire: str, m: Message) fails { Error } {
     header(mut wire, "Via", m.via)?
     if m.max_forwards is .Some(n) { header(mut wire, "Max-Forwards", "$n")? }
     header(mut wire, "From", m.sender)?
@@ -125,20 +123,23 @@ pub fn serialize(m: Message) -> str fails { Error } {
     if !m.contact.is_empty() { header(mut wire, "Contact", m.contact)? }
     if !m.content_type.is_empty() { header(mut wire, "Content-Type", m.content_type)? }
     header(mut wire, "Content-Length", "${m.body.len()}")?
+}
+
+/// Encode a single SIP message. Content-Length counts UTF-8 bytes.
+pub fn serialize(m: Message) -> str fails { Error } {
+    validate(m)?
+    let wire = match m.start {
+        .Request { method, target } => "$method $target SIP/2.0\r\n",
+        .Response { status, reason } => "SIP/2.0 $status $reason\r\n",
+    }
+    write_headers(mut wire, m)?
     if wire.len() + 2 + m.body.len() > MAX_WIRE { fail .TooLarge }
     wire.push("\r\n")
     wire.push(m.body)
     wire
 }
 
-/// Parse one complete UTF-8 datagram, not a streaming transport.
-pub fn parse(wire: str) -> Message fails { Error } {
-    if wire.len() > MAX_WIRE { fail .TooLarge }
-    let end = wire.find("\r\n\r\n") ?? wire.len()
-    if end == wire.len() { fail .Incomplete }
-    let lines = wire[0..end].clone().split("\r\n")
-    if lines.is_empty() || lines[0].is_empty() { fail .InvalidStart }
-    if lines.len() > 65 { fail .TooManyHeaders }
+priv fn parse_headers(lines: Vec<str>) -> Map<str, str> fails { Error } {
     let headers = Map.new<str, str>()
     for i in 1..lines.len() {
         let line = lines[i]
@@ -150,10 +151,12 @@ pub fn parse(wire: str) -> Message fails { Error } {
         if headers.contains(name) { fail .DuplicateHeader }
         headers.insert(name, value)
     }
-    let body = wire[end + 4..wire.len()].clone()
-    if (headers.get("content-length") ?? "") != "${body.len()}" { fail .InvalidLength }
+    headers
+}
+
+priv fn build_message(start: str, headers: Map<str, str>, move body: str) -> Message fails { Error } {
     let msg = Message {
-        start: parse_start(lines[0])?
+        start: parse_start(start)?
         via: headers.get("via") ?? ""
         sender: headers.get("from") ?? ""
         recipient: headers.get("to") ?? ""
@@ -166,4 +169,18 @@ pub fn parse(wire: str) -> Message fails { Error } {
     }
     validate(msg)?
     msg
+}
+
+/// Parse one complete UTF-8 datagram, not a streaming transport.
+pub fn parse(wire: str) -> Message fails { Error } {
+    if wire.len() > MAX_WIRE { fail .TooLarge }
+    let end = wire.find("\r\n\r\n") ?? wire.len()
+    if end == wire.len() { fail .Incomplete }
+    let lines = wire[0..end].clone().split("\r\n")
+    if lines.is_empty() || lines[0].is_empty() { fail .InvalidStart }
+    if lines.len() > 65 { fail .TooManyHeaders }
+    let headers = parse_headers(lines)?
+    let body = wire[end + 4..wire.len()].clone()
+    if (headers.get("content-length") ?? "") != "${body.len()}" { fail .InvalidLength }
+    build_message(lines[0], headers, move body)?
 }

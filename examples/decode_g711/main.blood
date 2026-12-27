@@ -3,6 +3,12 @@ namespace decode_g711
 @derive(Copy)
 pub enum UsageError { InvalidArguments }
 
+priv fn pcm16le(code: u8, alaw: bool) -> u16 {
+    let x = if alaw { phonehome.g711.decode_alaw(code) } else { phonehome.g711.decode(code) }
+    let n = x.to_i32()
+    (if n < 0 { n + 65536 } else { n }).to_u16()
+}
+
 /// Convert one bounded block of G.711 octets from stdin to signed PCM16LE.
 pub fn main() fails { std.sys.IoError, UsageError } {
     provide { std.sys.Host } {
@@ -15,9 +21,7 @@ pub fn main() fails { std.sys.IoError, UsageError } {
         let input = std.sys.Stdio.read_all_bytes(1048576)?
         let out = std.bytes.Bytes.new()
         for code in input.view_of() {
-            let x = if alaw { phonehome.g711.decode_alaw(code) } else { phonehome.g711.decode(code) }
-            let n = x.to_i32()
-            out.push_u16_le((if n < 0 { n + 65536 } else { n }).to_u16())
+            out.push_u16_le(pcm16le(code, alaw))
         }
         std.sys.Stdio.write_out(out)?
     }
