@@ -66,24 +66,32 @@ pub fn demo() needs { std.sys.Net, std.sys.Clock } fails { std.sys.IoError, Malf
     let alice = "sip:alice@$caller"
     let bob = "sip:bob@${local(b)?.text()}"
     let via = "SIP/2.0/UDP $caller;branch=z9hG4bK${local(a)?.port()}"
+    let call_id = "${local(a)?.port()}@localhost"
+    let sender = "<$alice>;tag=a"
+    let recipient = "<$bob>;tag=b"
     let invite = deliver(a, b, phonehome.sip.Message {
-        max_forwards: "70", start: "INVITE $bob SIP/2.0", via: "${via}INVITE", sender: "<$alice>;tag=a", recipient: "<$bob>"
-        call_id: "${local(a)?.port()}@localhost", cseq: "1 INVITE", contact: "<$alice>"
+        call_id: call_id.clone(), sender: sender.clone(), recipient: "<$bob>", contact: "<$alice>"
+        max_forwards: "70", start: "INVITE $bob SIP/2.0", via: "${via}INVITE", cseq: "1 INVITE"
         content_type: "application/sdp", body: phonehome.sdp.serialize(local(tx)?)?
     })?
     let src = phonehome.sdp.parse(invite.body)?
     let answer = deliver(b, a, phonehome.sip.Message {
-        max_forwards: "", start: "SIP/2.0 200 OK", recipient: "${invite.recipient};tag=b", contact: "<$bob>"
-        body: phonehome.sdp.serialize(local(rx)?)?, ..invite
+        call_id: call_id.clone(), sender: sender.clone(), recipient: recipient.clone(), contact: "<$bob>"
+        start: "SIP/2.0 200 OK", via: invite.via, cseq: invite.cseq
+        content_type: "application/sdp", body: phonehome.sdp.serialize(local(rx)?)?
     })?
     let dst = phonehome.sdp.parse(answer.body)?
-    let ack = deliver(a, b, phonehome.sip.Message {
+    let _ = deliver(a, b, phonehome.sip.Message {
+        call_id: call_id.clone(), sender: sender.clone(), recipient: recipient.clone()
         max_forwards: "70", start: "ACK $bob SIP/2.0", via: "${via}ACK", cseq: "1 ACK"
-        body: "", content_type: "", contact: "", ..answer
     })?
     stream(tx, rx, src, dst)?
     let bye = deliver(a, b, phonehome.sip.Message {
-        start: "BYE $bob SIP/2.0", via: "${via}BYE", cseq: "2 BYE", ..ack
+        call_id: call_id.clone(), sender: sender.clone(), recipient: recipient.clone()
+        max_forwards: "70", start: "BYE $bob SIP/2.0", via: "${via}BYE", cseq: "2 BYE"
     })?
-    let _ = deliver(b, a, phonehome.sip.Message { max_forwards: "", start: "SIP/2.0 200 OK", ..bye })?
+    let _ = deliver(b, a, phonehome.sip.Message {
+        call_id, sender, recipient
+        start: "SIP/2.0 200 OK", via: bye.via, cseq: bye.cseq
+    })?
 }
