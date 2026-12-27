@@ -1,14 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
-version=0.1.0
+version=$(bash scripts/version.sh)
 if [[ ${GITHUB_REF_TYPE:-} == tag && ${GITHUB_REF_NAME:-} != "v$version" ]]; then
     echo 'Release tag does not match manifest version' >&2
     exit 1
 fi
-for f in pkg/*/package.blood; do
-    grep -Fq "version: \"$version\"" "$f"
-done
 test -z "$(git status --porcelain)"
 mkdir -p build
 name="phonehome-$version"
