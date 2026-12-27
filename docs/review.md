@@ -1,4 +1,8 @@
-# Thermo-Nuclear Code Quality Review: 0.1.0
+# Historical Thermo-Nuclear Code Quality Review: 0.1.0
+
+This assessment records the `v0.1.0` snapshot at commit `88985c8`.
+It is not an approval of later changes. See the [changelog](../CHANGELOG.md)
+for subsequent API and verification changes.
 
 Scope: public package boundaries, demo, tests and distribution. The review
 was repeated against the extracted workspace, not just the original demo.
