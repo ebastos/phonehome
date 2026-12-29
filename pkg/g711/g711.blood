@@ -20,15 +20,17 @@ pub fn decode(code: u8) -> i16 {
 
 /// Allocate one mu-law byte per input sample.
 pub fn encode_frame(samples: [i16]) -> Vec<u8> {
-    let codes = Vec.with_capacity<u8>(samples.len())
-    for sample in samples { codes.push(encode(sample)) }
+    let codes = Vec.filled<u8>(samples.len(), 0)
+    let out = codes.slice_mut(0, samples.len())
+    for i in 0..samples.len() { out[i] = encode(samples[i]) }
     codes
 }
 
 /// Allocate one signed PCM sample per mu-law byte.
 pub fn decode_frame(codes: [u8]) -> Vec<i16> {
-    let samples = Vec.with_capacity<i16>(codes.len())
-    for code in codes { samples.push(decode(code)) }
+    let samples = Vec.filled<i16>(codes.len(), 0)
+    let out = samples.slice_mut(0, codes.len())
+    for i in 0..codes.len() { out[i] = decode(codes[i]) }
     samples
 }
 
