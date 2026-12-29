@@ -12,22 +12,29 @@ pub fn serialize(addr: std.sys.SocketAddr) -> str fails { Error } {
     "v=0\r\no=- $port 1 IN IP4 $ip\r\ns=phonehome\r\nc=IN IP4 $ip\r\nt=0 0\r\nm=audio $port RTP/AVP 0\r\na=rtpmap:0 PCMU/8000\r\na=sendrecv\r\n"
 }
 
+priv fn space_at(line: str, from: u64) -> u64 fails { Error } {
+    let sp = std.text.find_byte_in(line, from, line.len(), ' ')
+    if sp == line.len() { fail .UnsupportedMedia }
+    sp
+}
+
+priv fn port_field(field: str) -> u16 fails { Error } {
+    let b: [u8] = field
+    for i in 0..b.len() { if !std.text.is_ascii_digit(b[i]) { fail .InvalidPort } }
+    let port = std.num.parse_u16(field) ?? 0
+    if port == 0 { fail .InvalidPort }
+    port
+}
+
 priv fn audio_port(line: str) -> u16 fails { Error } {
-    let sp1 = std.text.find_byte_in(line, 0, line.len(), ' ')
-    if sp1 == line.len() { fail .UnsupportedMedia }
-    let sp2 = std.text.find_byte_in(line, sp1 + 1, line.len(), ' ')
-    if sp2 == line.len() { fail .UnsupportedMedia }
-    let sp3 = std.text.find_byte_in(line, sp2 + 1, line.len(), ' ')
-    if sp3 == line.len() { fail .UnsupportedMedia }
+    let sp1 = space_at(line, 0)?
+    let sp2 = space_at(line, sp1 + 1)?
+    let sp3 = space_at(line, sp2 + 1)?
     if std.text.find_byte_in(line, sp3 + 1, line.len(), ' ') != line.len() { fail .UnsupportedMedia }
     if line[0..sp1] != "m=audio" || line[sp2 + 1..sp3] != "RTP/AVP" || line[sp3 + 1..line.len()] != "0" {
         fail .UnsupportedMedia
     }
-    let b: [u8] = line
-    for i in (sp1 + 1)..sp2 { if !std.text.is_ascii_digit(b[i]) { fail .InvalidPort } }
-    let port = std.num.parse_u16(line[sp1 + 1..sp2]) ?? 0
-    if port == 0 { fail .InvalidPort }
-    port
+    port_field(line[sp1 + 1..sp2])?
 }
 
 priv fn connection(line: str, previous: Option<std.sys.Ipv4Addr>) -> std.sys.Ipv4Addr fails { Error } {
@@ -41,30 +48,46 @@ priv fn check_attribute(line: str) fails { Error } {
     if line == "a=inactive" || line == "a=sendonly" || line == "a=recvonly" { fail .UnsupportedMedia }
 }
 
+@derive(Copy)
+priv struct State {
+    host: Option<std.sys.Ipv4Addr>
+    port: u16
+}
+
+priv fn line_end(b: [u8], at: u64) -> u64 fails { Error } {
+    let eol = std.bytes.find_byte2(b, at, b.len(), 13, 10)
+    if eol == b.len() { return eol }
+    if b[eol] == 10 || eol + 1 >= b.len() || b[eol + 1] != 10 { fail .UnsupportedMedia }
+    eol
+}
+
+priv fn apply_line(line: str, state: State) -> State fails { Error } {
+    let host = state.host
+    let port = state.port
+    if line.starts_with("c=") {
+        host = .Some(connection(line, host)?)
+    }
+    if line.starts_with("m=") {
+        if port != 0 { fail .UnsupportedMedia }
+        port = audio_port(line)?
+    }
+    check_attribute(line)?
+    State { host, port }
+}
+
 /// Extract one PCMU destination. This is not a full SDP session validator.
 pub fn parse(body: str) -> std.sys.SocketAddr fails { Error } {
     if body.len() > 16384 { fail .TooLarge }
     if !body.starts_with("v=0\r\n") { fail .InvalidVersion }
-    let host: Option<std.sys.Ipv4Addr> = .None
-    let port: u16 = 0
+    let state = State { host: .None, port: 0 }
     let b: [u8] = body
     let at = 5
     while at < b.len() {
-        let eol = std.bytes.find_byte2(b, at, b.len(), 13, 10)
-        if eol < b.len() && b[eol] == 10 { fail .UnsupportedMedia }
-        if eol < b.len() && (eol + 1 >= b.len() || b[eol + 1] != 10) { fail .UnsupportedMedia }
-        let line = body[at..eol]
-        if line.starts_with("c=") {
-            host = .Some(connection(line, host)?)
-        }
-        if line.starts_with("m=") {
-            if port != 0 { fail .UnsupportedMedia }
-            port = audio_port(line)?
-        }
-        check_attribute(line)?
+        let eol = line_end(b, at)?
+        state = apply_line(body[at..eol], state)?
         at = if eol < b.len() { eol + 2 } else { b.len() }
     }
-    let .Some(ip) = host else { fail .InvalidAddress }
-    if port == 0 { fail .MissingMedia }
-    std.sys.SocketAddr.v4(ip, port)
+    let .Some(ip) = state.host else { fail .InvalidAddress }
+    if state.port == 0 { fail .MissingMedia }
+    std.sys.SocketAddr.v4(ip, state.port)
 }
