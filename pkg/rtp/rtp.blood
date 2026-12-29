@@ -90,8 +90,7 @@ priv fn parse_extension(b: [u8], mut pos: u64) -> Option<Extension> fails { Erro
     let profile = std.bytes.load_u16_be(b, pos)
     let end = pos + 4 + std.bytes.load_u16_be(b, pos + 2).to_u64() * 4
     if end > b.len() { fail .InvalidExtension }
-    let data = Vec.with_capacity<u8>(end - pos - 4)
-    for i in (pos + 4)..end { data.push(b[i]) }
+    let data = b[pos + 4..end].to_vec()
     pos = end
     .Some(Extension { profile, data })
 }
@@ -117,7 +116,6 @@ pub fn parse(b: [u8]) -> Packet fails { Error } {
         sources, extension, padding
     }
     let end = b.len() - padding.to_u64()
-    let payload = Vec.with_capacity<u8>(end - pos)
-    for i in pos..end { payload.push(b[i]) }
+    let payload = b[pos..end].to_vec()
     Packet { header, payload }
 }

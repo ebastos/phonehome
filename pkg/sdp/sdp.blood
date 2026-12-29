@@ -13,12 +13,19 @@ pub fn serialize(addr: std.sys.SocketAddr) -> str fails { Error } {
 }
 
 priv fn audio_port(line: str) -> u16 fails { Error } {
-    let fields = line.split(" ")
-    if fields.len() != 4 || fields[0] != "m=audio" || fields[2] != "RTP/AVP" || fields[3] != "0" {
+    let sp1 = std.text.find_byte_in(line, 0, line.len(), ' ')
+    if sp1 == line.len() { fail .UnsupportedMedia }
+    let sp2 = std.text.find_byte_in(line, sp1 + 1, line.len(), ' ')
+    if sp2 == line.len() { fail .UnsupportedMedia }
+    let sp3 = std.text.find_byte_in(line, sp2 + 1, line.len(), ' ')
+    if sp3 == line.len() { fail .UnsupportedMedia }
+    if std.text.find_byte_in(line, sp3 + 1, line.len(), ' ') != line.len() { fail .UnsupportedMedia }
+    if line[0..sp1] != "m=audio" || line[sp2 + 1..sp3] != "RTP/AVP" || line[sp3 + 1..line.len()] != "0" {
         fail .UnsupportedMedia
     }
-    for i in 0..fields[1].len() { if !std.text.is_ascii_digit(fields[1].byte(i)) { fail .InvalidPort } }
-    let port = std.num.parse_u16(fields[1]) ?? 0
+    let b: [u8] = line
+    for i in (sp1 + 1)..sp2 { if !std.text.is_ascii_digit(b[i]) { fail .InvalidPort } }
+    let port = std.num.parse_u16(line[sp1 + 1..sp2]) ?? 0
     if port == 0 { fail .InvalidPort }
     port
 }
@@ -40,9 +47,13 @@ pub fn parse(body: str) -> std.sys.SocketAddr fails { Error } {
     if !body.starts_with("v=0\r\n") { fail .InvalidVersion }
     let host: Option<std.sys.Ipv4Addr> = .None
     let port: u16 = 0
-    for line in body.split("\r\n") {
-        // A bare CR or LF can hide a direction attribute even in an ignored field.
-        if line.contains("\r") || line.contains("\n") { fail .UnsupportedMedia }
+    let b: [u8] = body
+    let at = 5
+    while at < b.len() {
+        let eol = std.bytes.find_byte2(b, at, b.len(), 13, 10)
+        if eol < b.len() && b[eol] == 10 { fail .UnsupportedMedia }
+        if eol < b.len() && (eol + 1 >= b.len() || b[eol + 1] != 10) { fail .UnsupportedMedia }
+        let line = body[at..eol]
         if line.starts_with("c=") {
             host = .Some(connection(line, host)?)
         }
@@ -51,6 +62,7 @@ pub fn parse(body: str) -> std.sys.SocketAddr fails { Error } {
             port = audio_port(line)?
         }
         check_attribute(line)?
+        at = if eol < b.len() { eol + 2 } else { b.len() }
     }
     let .Some(ip) = host else { fail .InvalidAddress }
     if port == 0 { fail .MissingMedia }

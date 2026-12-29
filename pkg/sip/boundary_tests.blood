@@ -96,3 +96,11 @@ test "SIP limits and invalid fields" {
     let wire = serialize(request())?.replace("Via:", "${headers}Via:")
     assert (try { let _ = parse(wire)?; false } catch { Error.TooManyHeaders => true, _ => ? })
 }
+
+test "SIP owns long header values and rejects duplicate unknown headers" {
+    let long = std.text.repeat("v", 40)
+    let wire = serialize(Message { via: long.clone(), ..request() })?
+    assert parse(wire)?.via == long
+    let twice = wire.replace("Via:", "X-Extra: 1\r\nx-extra: 2\r\nVia:")
+    assert (try { let _ = parse(twice)?; false } catch { Error.DuplicateHeader => true, _ => ? })
+}
