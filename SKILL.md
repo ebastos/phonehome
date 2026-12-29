@@ -4,7 +4,7 @@ description: Use Phonehome Blood packages for SIP datagrams, IPv4 PCMU endpoints
 ---
 
 Read the relevant pkg/<name>/README.md before using a package. Select only
-the dependencies needed. Use Blood 0.0.25, exact Git tags, caps: [] and
+the dependencies needed. Use Blood 0.0.26, exact Git tags, caps: [] and
 the tests/isolated clients for minimal examples. See tests/consumer/main.blood
 for composition and examples/loopback for application-owned I/O.
 

@@ -22,7 +22,7 @@ not need a trailing CRLF. See the [SDP profile](pkg/sdp/README.md#line-endings-i
 
 ## Try it
 
-Use Blood 0.0.25 and Clang. Run these from the checkout:
+Use Blood 0.0.26 and Clang. Run these from the checkout:
 
 ```sh
 blood check

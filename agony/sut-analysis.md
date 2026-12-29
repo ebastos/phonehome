@@ -8,4 +8,4 @@ At 0c3c74d5483229aa968da4a259afbb438446df16, the workspace distributes four inde
 - State is call-local. There is no durable store, queue, shared lock, clock or retry loop. The caller owns packet ordering, timing and sockets (docs/architecture.md:1-18). No meaningful eventual-progress contract applies.
 - The recent fix-history search surfaced f4dd887, which tightened exact RTP and SDP errors. Use typed errors for recognized invalid forms and paired valid controls.
 
-Run Blood 0.0.25 with Clang locally. No demo, external consumer fetch, network service, VM, container or package install is needed. This campaign checks functional behavior, not live interoperability or full standards compliance.
+Run Blood 0.0.26 with Clang locally. No demo, external consumer fetch, network service, VM, container or package install is needed. This campaign checks functional behavior, not live interoperability or full standards compliance.

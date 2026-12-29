@@ -2,6 +2,7 @@
 
 ## 0.2.0 (unreleased)
 
+- Build with Blood 0.0.26.
 - Breaking: SIP Message now takes a StartLine, Sequence and optional u8
   Max-Forwards instead of strings. Numeric headers normalize leading zeros.
   See [SIP migration examples](pkg/sip/README.md).

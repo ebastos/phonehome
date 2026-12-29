@@ -1,7 +1,7 @@
 # Installation and first use
 
-Use Blood 0.0.25. The workspace pins this version; a consuming application
-controls its own compiler. Follow the [Blood package guide](https://github.com/anomalyco/blood/blob/v0.0.25/docs/guide/packages.md).
+Use Blood 0.0.26. The workspace pins this version; a consuming application
+controls its own compiler. Follow the [Blood package guide](https://github.com/anomalyco/blood/blob/v0.0.26/docs/guide/packages.md).
 
 The API on main is not yet tagged. To test it now, run
 `bash scripts/consumer.sh` from this repository. The existing `v0.1.0`

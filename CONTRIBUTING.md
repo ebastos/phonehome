@@ -1,6 +1,6 @@
 # Contributing
 
-Use Blood 0.0.25. Keep library code deterministic and free of host services,
+Use Blood 0.0.26. Keep library code deterministic and free of host services,
 FFI and sibling dependencies. Put programs in separate workspace members.
 Document ownership, limits and new error cases in the affected package README.
 
