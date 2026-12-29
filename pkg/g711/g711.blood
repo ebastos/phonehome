@@ -5,22 +5,16 @@ pub fn encode(sample: i16) -> u8 {
     let x = sample.to_i32()
     let mag = if x < 0 { -x } else { x }
     let biased = (if mag > 32635 { 32635 } else { mag }) + 132
-    let scale: i32 = 8
-    let segment: i32 = 0
-    for _ in 0..7 {
-        if biased < scale * 32 { break }
-        scale = scale * 2
-        segment = segment + 1
-    }
+    let top = 31 - std.u32.leading_zeros(biased.to_u32()).to_i32()
+    let segment = if top < 8 { 0 } else if top > 14 { 7 } else { top - 7 }
     let mask: i32 = if x < 0 { 127 } else { 255 }
-    (mask - (segment * 16 + biased / scale - 16)).to_u8()
+    (mask - (segment * 16 + (biased >> (segment + 3)) - 16)).to_u8()
 }
 
 /// Decode one mu-law octet to signed linear PCM.
 pub fn decode(code: u8) -> i16 {
     let n = 255 - code.to_i32()
-    let mag = 132 + (n % 16) * 8
-    for _ in 0..((n % 128) / 16) { mag = mag * 2 }
+    let mag = (132 + (n % 16) * 8) << ((n % 128) / 16)
     (if n >= 128 { 132 - mag } else { mag - 132 }).to_i16()
 }
 
@@ -43,24 +37,16 @@ pub fn encode_alaw(sample: i16) -> u8 {
     let x = sample.to_i32()
     let mag = if x < 0 { -x - 1 } else { x }
     let mask: u8 = if x < 0 { 85 } else { 213 }
-    let segment: i32 = 0
-    for _ in 0..7 {
-        if mag < 256 { break }
-        segment = segment + 1
-        if mag < 512 { break }
-        mag = mag / 2
-    }
-    mask ^ (segment * 16 + (mag / 16) % 16).to_u8()
+    let segment = if mag < 256 { 0 } else { 31 - std.u32.leading_zeros(mag.to_u32()).to_i32() - 7 }
+    let scaled = if segment > 0 { mag >> (segment - 1) } else { mag }
+    mask ^ (segment * 16 + (scaled / 16) % 16).to_u8()
 }
 
 /// Decode one A-law octet to signed linear PCM.
 pub fn decode_alaw(code: u8) -> i16 {
     let bits = (code ^ 85).to_i32()
     let segment = (bits / 16) % 8
-    let mag = (bits % 16) * 16 + 8
-    if segment > 0 {
-        mag = mag + 256
-        for _ in 1..segment { mag = mag * 2 }
-    }
+    let base = (bits % 16) * 16 + 8
+    let mag = if segment > 0 { (base + 256) << (segment - 1) } else { base }
     (if bits >= 128 { mag } else { -mag }).to_i16()
 }
