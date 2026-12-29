@@ -42,15 +42,35 @@ priv fn media() needs { std.sys.Stdio } fails { std.sys.IoError, phonehome.rtp.E
     report("RTP round trip 160", start, total)?
 }
 
-/// The paths the perf finding flagged: multi-CSRC parse, extension, padding-heavy serialize.
-priv fn rtp_paths() needs { std.sys.Stdio } fails { std.sys.IoError, phonehome.rtp.Error } {
+priv fn heavy_sources() -> Vec<u32> {
+    let sources: Vec<u32> = []
+    for i in 0..15 { sources.push(0x01020304u32 + i.to_u32()) }
+    sources
+}
+
+priv fn heavy_ext() -> Vec<u8> {
+    let data: Vec<u8> = []
+    for i in 0..16 { data.push(99 + i.to_u8()) }
+    data
+}
+
+priv fn heavy_header(seq: u16, stamp: u32, move sources: Vec<u32>, move ext_data: Vec<u8>) -> phonehome.rtp.Header {
+    phonehome.rtp.Header {
+        marker: true, payload_type: 96, seq, stamp, source: 9
+        sources
+        extension: .Some(phonehome.rtp.Extension { profile: 4660, data: ext_data })
+        padding: 64
+    }
+}
+
+priv fn rtp_plain() needs { std.sys.Stdio } fails { std.sys.IoError, phonehome.rtp.Error } {
     let payload = Vec.filled<u8>(160, 200)
-    let wire_plain = phonehome.rtp.serialize(
+    let wire = phonehome.rtp.serialize(
         phonehome.rtp.Header { marker: false, payload_type: 0, seq: 0, stamp: 0, source: 1 }, payload)?
     let start = std.perf.now_ns()
     let total: u64 = 0
     for _ in 0..ITERATIONS {
-        let p = phonehome.rtp.parse(wire_plain)?
+        let p = phonehome.rtp.parse(wire)?
         total = total + p.payload.len()
     }
     report("RTP parse 160", start, total)?
@@ -62,44 +82,41 @@ priv fn rtp_paths() needs { std.sys.Stdio } fails { std.sys.IoError, phonehome.r
         total = total + packet.len()
     }
     report("RTP serialize 160", start, total)?
-    let sources: Vec<u32> = []
-    for i in 0..15 { sources.push(0x01020304u32 + i.to_u32()) }
-    let ext_data: Vec<u8> = []
-    for i in 0..16 { ext_data.push(99 + i.to_u8()) }
-    let heavy_payload = Vec.filled<u8>(120, 7)
-    let wire_heavy = phonehome.rtp.serialize(
-        phonehome.rtp.Header {
-            marker: true, payload_type: 96, seq: 7, stamp: 8, source: 9
-            sources: sources.clone()
-            extension: .Some(phonehome.rtp.Extension { profile: 4660, data: ext_data.clone() })
-            padding: 64
-        }, heavy_payload)?
-    start = std.perf.now_ns()
-    total = 0
+}
+
+priv fn rtp_heavy_parse() needs { std.sys.Stdio } fails { std.sys.IoError, phonehome.rtp.Error } {
+    let payload = Vec.filled<u8>(120, 7)
+    let wire = phonehome.rtp.serialize(heavy_header(7, 8, move heavy_sources(), move heavy_ext()), payload)?
+    let start = std.perf.now_ns()
+    let total: u64 = 0
     for _ in 0..ITERATIONS {
-        let p = phonehome.rtp.parse(wire_heavy)?
+        let p = phonehome.rtp.parse(wire)?
         total = total + p.header.sources.len() + p.payload.len()
     }
     report("RTP parse 15csrc ext pad64", start, total)?
-    start = std.perf.now_ns()
-    total = 0
+}
+
+priv fn rtp_padding() needs { std.sys.Stdio } fails { std.sys.IoError, phonehome.rtp.Error } {
     let padded = phonehome.rtp.Header { marker: false, payload_type: 0, seq: 1, stamp: 2, source: 3, padding: 255 }
     let small = Vec.filled<u8>(12, 5)
+    let start = std.perf.now_ns()
+    let total: u64 = 0
     for _ in 0..ITERATIONS {
         let packet = phonehome.rtp.serialize(padded, small)?
         total = total + packet.len()
     }
     report("RTP serialize pad255", start, total)?
-    start = std.perf.now_ns()
-    total = 0
+}
+
+priv fn rtp_heavy_roundtrip() needs { std.sys.Stdio } fails { std.sys.IoError, phonehome.rtp.Error } {
+    let sources = heavy_sources()
+    let ext_data = heavy_ext()
+    let payload = Vec.filled<u8>(120, 7)
+    let start = std.perf.now_ns()
+    let total: u64 = 0
     for i in 0..ITERATIONS {
-        let h = phonehome.rtp.Header {
-            marker: true, payload_type: 96, seq: i.to_u16(), stamp: i.to_u32() * 120, source: 9
-            sources: sources.clone()
-            extension: .Some(phonehome.rtp.Extension { profile: 4660, data: ext_data.clone() })
-            padding: 64
-        }
-        let p = phonehome.rtp.parse(phonehome.rtp.serialize(h, heavy_payload)?)?
+        let h = heavy_header(i.to_u16(), i.to_u32() * 120, move sources.clone(), move ext_data.clone())
+        let p = phonehome.rtp.parse(phonehome.rtp.serialize(h, payload)?)?
         total = total + p.header.seq.to_u64()
     }
     report("RTP round trip 15csrc ext pad64", start, total)?
@@ -109,6 +126,9 @@ pub fn main() fails { std.sys.IoError, phonehome.rtp.Error, phonehome.sip.Error,
     provide { std.sys.Host } {
         signaling()?
         media()?
-        rtp_paths()?
+        rtp_plain()?
+        rtp_heavy_parse()?
+        rtp_padding()?
+        rtp_heavy_roundtrip()?
     }
 }
