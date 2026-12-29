@@ -66,8 +66,9 @@ pub fn serialize(h: Header, payload: [u8]) -> std.bytes.Bytes fails { Error } {
     write_header(mut b, h)
     b.push_bytes(payload)
     if h.padding > 0 {
-        for _ in 1..h.padding.to_u64() { b.push_byte(0) }
-        b.push_byte(h.padding)
+        let len = b.len()
+        b.resize(len + h.padding.to_u64(), 0)
+        b.set(len + h.padding.to_u64() - 1, h.padding)
     }
     b
 }
@@ -79,7 +80,7 @@ priv fn parse_sources(b: [u8]) -> Vec<u32> fails { Error } {
     let count = (b[0] & CSRC_MASK).to_u64()
     let pos = 12 + 4 * count
     if pos > b.len() { fail .Truncated }
-    let sources: Vec<u32> = []
+    let sources = Vec.with_capacity(count)
     for i in 0..count { sources.push(std.bytes.load_u32_be(b, 12 + i * 4)) }
     sources
 }
