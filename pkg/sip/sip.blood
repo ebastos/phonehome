@@ -1,6 +1,7 @@
 namespace phonehome.sip
 
 const MAX_WIRE: u64 = 65535
+const TOKEN_PUNCT: str = "-._!%*+`'~"
 
 @derive(Copy, Eq, Show)
 pub enum Error { TooLarge, TooManyHeaders, Incomplete, InvalidStart, InvalidHeader, MissingHeader, DuplicateHeader, InvalidLength, InvalidSequence }
@@ -38,14 +39,17 @@ priv fn digits(s: str) -> bool {
     true
 }
 
+priv fn token_punct(c: u8) -> bool {
+    std.text.find_byte_in(TOKEN_PUNCT, 0, TOKEN_PUNCT.len(), c) < TOKEN_PUNCT.len()
+}
+
 priv fn token(s: view str) -> bool {
     if s.is_empty() { return false }
     let b: [u8] = s
     for i in 0..b.len() {
         let c = b[i]
         if std.text.is_ascii_alnum(c) { continue }
-        if c != '-' && c != '.' && c != '_' && c != '!' && c != '%' && c != '*' &&
-            c != '+' && c != '`' && c != '\'' && c != '~' { return false }
+        if !token_punct(c) { return false }
     }
     true
 }
@@ -170,6 +174,99 @@ pub fn serialize(m: Message) -> str fails { Error } {
     wire
 }
 
+priv struct Fields {
+    via: str = ""
+    sender: str = ""
+    recipient: str = ""
+    call_id: str = ""
+    cseq: str = ""
+    contact: str = ""
+    content_type: str = ""
+    max_forwards: str = ""
+    content_length: str = ""
+}
+
+priv fn new_fields() -> Fields {
+    Fields {
+        via: "", sender: "", recipient: "", call_id: "", cseq: ""
+        contact: "", content_type: "", max_forwards: "", content_length: ""
+    }
+}
+
+priv fn record_name(wire: str, at: u64, len: u64, mut slots: [u64; 128]) fails { Error } {
+    let slot = name_hash(wire, at, len) & 127
+    let cur = slot
+    loop {
+        let entry = slots[cur]
+        if entry == 0 {
+            slots[cur] = (at << 32) | len
+            break
+        }
+        let prev_at = entry >> 32
+        let prev_len = entry & 0xffff_ffff
+        if prev_len == len && same_name(wire, prev_at, at, len) { fail .DuplicateHeader }
+        cur = (cur + 1) & 127
+    }
+}
+
+priv fn assign_required(wire: str, at: u64, len: u64, value: view str, mut fields: Fields) -> bool {
+    if eq_name(wire, at, len, "via") { fields.via = value.to_owned() }
+    else if eq_name(wire, at, len, "from") { fields.sender = value.to_owned() }
+    else if eq_name(wire, at, len, "to") { fields.recipient = value.to_owned() }
+    else if eq_name(wire, at, len, "call-id") { fields.call_id = value.to_owned() }
+    else if eq_name(wire, at, len, "cseq") { fields.cseq = value.to_owned() }
+    else { return false }
+    true
+}
+
+priv fn assign_optional(wire: str, at: u64, len: u64, value: view str, mut fields: Fields) {
+    if eq_name(wire, at, len, "contact") { fields.contact = value.to_owned() }
+    else if eq_name(wire, at, len, "content-type") { fields.content_type = value.to_owned() }
+    else if eq_name(wire, at, len, "max-forwards") { fields.max_forwards = value.to_owned() }
+    else if eq_name(wire, at, len, "content-length") { fields.content_length = value.to_owned() }
+}
+
+priv fn parse_header_line(wire: str, at: u64, sep: u64, mut slots: [u64; 128], mut fields: Fields) fails { Error } {
+    let line: view str = wire[at..sep]
+    let colon = line.find(":") ?? line.len()
+    if colon == 0 || colon == line.len() || !clean(line) { fail .InvalidHeader }
+    let name: view str = line[0..colon]
+    let value: view str = std.text.trim_view(line[colon + 1..line.len()])
+    if !token(name) || value.is_empty() { fail .InvalidHeader }
+    record_name(wire, at, colon, mut slots)?
+    if !assign_required(wire, at, colon, value, mut fields) {
+        assign_optional(wire, at, colon, value, mut fields)
+    }
+}
+
+priv fn parse_headers_into(wire: str, start_end: u64, end: u64, mut fields: Fields) fails { Error } {
+    if std.text.count(wire[0..end], "\r\n") > 64 { fail .TooManyHeaders }
+    let slots: [u64; 128] = [0; 128]
+    let at = if start_end < end { start_end + 2 } else { end }
+    while at < end {
+        let sep = std.text.find_sub_in(wire, at, end, "\r\n") ?? end
+        parse_header_line(wire, at, sep, mut slots, mut fields)?
+        at = if sep < end { sep + 2 } else { end }
+    }
+}
+
+priv fn build_message(start: str, move fields: Fields, body: view str) -> Message fails { Error } {
+    let msg = Message {
+        start: parse_start(start)?
+        via: fields.via
+        sender: fields.sender
+        recipient: fields.recipient
+        call_id: fields.call_id
+        cseq: parse_sequence(fields.cseq)?
+        contact: fields.contact
+        content_type: fields.content_type
+        max_forwards: parse_forwards(fields.max_forwards)?
+        body: body.to_owned()
+    }
+    validate(msg)?
+    msg
+}
+
 /// Parse one complete UTF-8 datagram, not a streaming transport.
 pub fn parse(wire: str) -> Message fails { Error } {
     if wire.len() > MAX_WIRE { fail .TooLarge }
@@ -177,65 +274,9 @@ pub fn parse(wire: str) -> Message fails { Error } {
     if end == wire.len() { fail .Incomplete }
     let start_end = std.text.find_sub_in(wire, 0, end, "\r\n") ?? end
     if start_end == 0 { fail .InvalidStart }
-    if std.text.count(wire[0..end], "\r\n") > 64 { fail .TooManyHeaders }
-    let via = ""
-    let sender = ""
-    let recipient = ""
-    let call_id = ""
-    let cseq = ""
-    let contact = ""
-    let content_type = ""
-    let max_forwards = ""
-    let content_length = ""
-    // At most 64 headers: open-addressed stack table packs each name's offset and length.
-    let slots: [u64; 128] = [0; 128]
-    let at = if start_end < end { start_end + 2 } else { end }
-    while at < end {
-        let sep = std.text.find_sub_in(wire, at, end, "\r\n") ?? end
-        let line: view str = wire[at..sep]
-        let colon = line.find(":") ?? line.len()
-        if colon == 0 || colon == line.len() || !clean(line) { fail .InvalidHeader }
-        let name: view str = line[0..colon]
-        let value: view str = std.text.trim_view(line[colon + 1..line.len()])
-        if !token(name) || value.is_empty() { fail .InvalidHeader }
-        let slot = name_hash(wire, at, colon) & 127
-        let cur = slot
-        loop {
-            let entry = slots[cur]
-            if entry == 0 {
-                slots[cur] = (at << 32) | colon
-                break
-            }
-            let prev_at = entry >> 32
-            let prev_len = entry & 0xffff_ffff
-            if prev_len == colon && same_name(wire, prev_at, at, colon) { fail .DuplicateHeader }
-            cur = (cur + 1) & 127
-        }
-        if eq_name(wire, at, colon, "via") { via = value.to_owned() }
-        else if eq_name(wire, at, colon, "from") { sender = value.to_owned() }
-        else if eq_name(wire, at, colon, "to") { recipient = value.to_owned() }
-        else if eq_name(wire, at, colon, "call-id") { call_id = value.to_owned() }
-        else if eq_name(wire, at, colon, "cseq") { cseq = value.to_owned() }
-        else if eq_name(wire, at, colon, "contact") { contact = value.to_owned() }
-        else if eq_name(wire, at, colon, "content-type") { content_type = value.to_owned() }
-        else if eq_name(wire, at, colon, "max-forwards") { max_forwards = value.to_owned() }
-        else if eq_name(wire, at, colon, "content-length") { content_length = value.to_owned() }
-        at = if sep < end { sep + 2 } else { end }
-    }
+    let fields = new_fields()
+    parse_headers_into(wire, start_end, end, mut fields)?
     let body: view str = wire[end + 4..wire.len()]
-    if content_length != "${body.len()}" { fail .InvalidLength }
-    let msg = Message {
-        start: parse_start(wire[0..start_end])?
-        via
-        sender
-        recipient
-        call_id
-        cseq: parse_sequence(cseq)?
-        contact
-        content_type
-        max_forwards: parse_forwards(max_forwards)?
-        body: body.to_owned()
-    }
-    validate(msg)?
-    msg
+    if fields.content_length != "${body.len()}" { fail .InvalidLength }
+    build_message(wire[0..start_end], move fields, body)?
 }
