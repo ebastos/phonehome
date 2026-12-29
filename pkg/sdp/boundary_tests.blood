@@ -14,3 +14,23 @@ test "SDP ambiguous endpoint, inactive direction and wrong version" {
     assert (try { let _ = parse(wire.replace("sendrecv", "inactive"))?; false } catch { Error.UnsupportedMedia => true, _ => ? })
     assert (try { let _ = parse(wire.replace("v=0", "v=1"))?; false } catch { Error.InvalidVersion => true, _ => ? })
 }
+
+test "SDP near-limit ignored fields at the exact size boundary" {
+    // Fill with ignored a= lines, then pad one ignored field to land on 16384 bytes.
+    let filler = "a=x012345678901234567890123456789\r\n"
+    let s = "v=0\r\n"
+    while s.len() + filler.len() + 44 <= 16384 { s.push(filler) }
+    let budget = 16384 - 44 - s.len()
+    let pad = "a="
+    while pad.len() + 2 < budget { pad.push("x") }
+    pad.push("\r\n")
+    assert pad.len() == budget
+    s.push(pad)
+    s.push("c=IN IP4 192.0.2.1\r\n")
+    s.push("m=audio 9000 RTP/AVP 0\r\n")
+    assert s.len() == 16384
+    let addr = std.sys.SocketAddr.parse("192.0.2.1:9000")?
+    assert parse(s)? == addr
+    let over = "$s "
+    assert (try { let _ = parse(over)?; false } catch { Error.TooLarge => true, _ => ? })
+}
