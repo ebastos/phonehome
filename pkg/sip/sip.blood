@@ -33,23 +33,26 @@ pub struct Message {
 
 priv fn digits(s: str) -> bool {
     if s.is_empty() { return false }
-    for i in 0..s.len() { if !std.text.is_ascii_digit(s.byte(i)) { return false } }
+    let b: [u8] = s
+    for i in 0..b.len() { if !std.text.is_ascii_digit(b[i]) { return false } }
     true
 }
 
 priv fn token(s: str) -> bool {
     if s.is_empty() { return false }
-    let punctuation = "-._!%*+`'~"
-    for i in 0..s.len() {
-        let b = s.byte(i)
-        if std.text.is_ascii_alnum(b) { continue }
-        if b >= 128 || !punctuation.contains(s[i..i + 1]) { return false }
+    let b: [u8] = s
+    for i in 0..b.len() {
+        let c = b[i]
+        if std.text.is_ascii_alnum(c) { continue }
+        if c != '-' && c != '.' && c != '_' && c != '!' && c != '%' && c != '*' &&
+            c != '+' && c != '`' && c != '\'' && c != '~' { return false }
     }
     true
 }
 
 priv fn clean(s: str) -> bool {
-    for c in s.chars() { if c < 32 || c == 127 { return false } }
+    let b: [u8] = s
+    for i in 0..b.len() { if b[i] < 32 || b[i] == 127 { return false } }
     true
 }
 
@@ -139,48 +142,60 @@ pub fn serialize(m: Message) -> str fails { Error } {
     wire
 }
 
-priv fn parse_headers(lines: Vec<str>) -> Map<str, str> fails { Error } {
-    let headers = Map.new<str, str>()
-    for i in 1..lines.len() {
-        let line = lines[i]
-        let colon = line.find(":") ?? line.len()
-        if colon == 0 || colon == line.len() || !clean(line) { fail .InvalidHeader }
-        let name = std.text.ascii_lower_str(line[0..colon].clone())
-        let value = line[colon + 1..line.len()].trim()
-        if !token(name) || value.is_empty() { fail .InvalidHeader }
-        if headers.contains(name) { fail .DuplicateHeader }
-        headers.insert(name, value)
-    }
-    headers
-}
-
-priv fn build_message(start: str, headers: Map<str, str>, move body: str) -> Message fails { Error } {
-    let msg = Message {
-        start: parse_start(start)?
-        via: headers.get("via") ?? ""
-        sender: headers.get("from") ?? ""
-        recipient: headers.get("to") ?? ""
-        call_id: headers.get("call-id") ?? ""
-        cseq: parse_sequence(headers.get("cseq") ?? "")?
-        contact: headers.get("contact") ?? ""
-        content_type: headers.get("content-type") ?? ""
-        max_forwards: parse_forwards(headers.get("max-forwards") ?? "")?
-        body
-    }
-    validate(msg)?
-    msg
-}
-
 /// Parse one complete UTF-8 datagram, not a streaming transport.
 pub fn parse(wire: str) -> Message fails { Error } {
     if wire.len() > MAX_WIRE { fail .TooLarge }
     let end = wire.find("\r\n\r\n") ?? wire.len()
     if end == wire.len() { fail .Incomplete }
-    let lines = wire[0..end].clone().split("\r\n")
-    if lines.is_empty() || lines[0].is_empty() { fail .InvalidStart }
-    if lines.len() > 65 { fail .TooManyHeaders }
-    let headers = parse_headers(lines)?
+    let start_end = std.text.find_sub_in(wire, 0, end, "\r\n") ?? end
+    if start_end == 0 { fail .InvalidStart }
+    if std.text.count(wire[0..end], "\r\n") > 64 { fail .TooManyHeaders }
+    let via = ""
+    let sender = ""
+    let recipient = ""
+    let call_id = ""
+    let cseq = ""
+    let contact = ""
+    let content_type = ""
+    let max_forwards = ""
+    let content_length = ""
+    let seen = Vec.with_capacity<str>(8)
+    let at = if start_end < end { start_end + 2 } else { end }
+    while at < end {
+        let sep = std.text.find_sub_in(wire, at, end, "\r\n") ?? end
+        let line = wire[at..sep]
+        let colon = line.find(":") ?? line.len()
+        if colon == 0 || colon == line.len() || !clean(line) { fail .InvalidHeader }
+        let name = std.text.ascii_lower_str(line[0..colon].clone())
+        let value = line[colon + 1..line.len()].trim()
+        if !token(name) || value.is_empty() { fail .InvalidHeader }
+        if seen.contains(name) { fail .DuplicateHeader }
+        if name == "via" { via = value }
+        else if name == "from" { sender = value }
+        else if name == "to" { recipient = value }
+        else if name == "call-id" { call_id = value }
+        else if name == "cseq" { cseq = value }
+        else if name == "contact" { contact = value }
+        else if name == "content-type" { content_type = value }
+        else if name == "max-forwards" { max_forwards = value }
+        else if name == "content-length" { content_length = value }
+        seen.push(name)
+        at = if sep < end { sep + 2 } else { end }
+    }
     let body = wire[end + 4..wire.len()].clone()
-    if (headers.get("content-length") ?? "") != "${body.len()}" { fail .InvalidLength }
-    build_message(lines[0], headers, move body)?
+    if content_length != "${body.len()}" { fail .InvalidLength }
+    let msg = Message {
+        start: parse_start(wire[0..start_end])?
+        via
+        sender
+        recipient
+        call_id
+        cseq: parse_sequence(cseq)?
+        contact
+        content_type
+        max_forwards: parse_forwards(max_forwards)?
+        body
+    }
+    validate(msg)?
+    msg
 }
