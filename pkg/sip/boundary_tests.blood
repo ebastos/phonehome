@@ -104,3 +104,46 @@ test "SIP owns long header values and rejects duplicate unknown headers" {
     let twice = wire.replace("Via:", "X-Extra: 1\r\nx-extra: 2\r\nVia:")
     assert (try { let _ = parse(twice)?; false } catch { Error.DuplicateHeader => true, _ => ? })
 }
+
+test "SIP accepts 64 unique headers and rejects the 65th" {
+    let base = "SIP/2.0 200 OK\r\nVia: SIP/2.0/UDP host\r\nFrom: a\r\nTo: b\r\nCall-ID: x\r\nCSeq: 1 BYE\r\nContent-Length: 0\r\n"
+    let max = base.clone()
+    for i in 0..58 { max.push("X-H$i: value\r\n") }
+    max.push("\r\n")
+    let complete = base.clone()
+    complete.push("\r\n")
+    assert parse(max)? == parse(complete)?
+    let over = base.clone()
+    for i in 0..59 { over.push("X-H$i: value\r\n") }
+    over.push("\r\n")
+    assert (try { let _ = parse(over)?; false } catch { Error.TooManyHeaders => true, _ => ? })
+}
+
+test "SIP rejects a duplicate in the last of 64 headers" {
+    let wire = "SIP/2.0 200 OK\r\nVia: SIP/2.0/UDP host\r\nFrom: a\r\nTo: b\r\nCall-ID: x\r\nCSeq: 1 BYE\r\nContent-Length: 0\r\n"
+    for i in 0..57 { wire.push("X-H$i: value\r\n") }
+    wire.push("vIa: duplicate\r\n\r\n")
+    assert (try { let _ = parse(wire)?; false } catch { Error.DuplicateHeader => true, _ => ? })
+}
+
+test "SIP accepts long header names and owns long header values" {
+    let long_name = "X-Long-Header-Name-Beyond-Inline"
+    let long_value = std.text.repeat("v", 40)
+    assert long_name.len() > 23 && long_value.len() > 23
+    let wire = "SIP/2.0 200 OK\r\nVia: $long_value\r\nFrom: a\r\nTo: b\r\nCall-ID: x\r\nCSeq: 1 BYE\r\n$long_name: value\r\nContent-Length: 0\r\n\r\n"
+    let msg = parse(wire)?
+    assert msg.via == long_value
+    let duplicate = wire.replace("$long_name: value\r\n", "$long_name: value\r\nx-long-header-name-beyond-inline: 2\r\n")
+    assert (try { let _ = parse(duplicate)?; false } catch { Error.DuplicateHeader => true, _ => ? })
+}
+
+test "SIP preserves header and length error precedence" {
+    let invalid_start = "\r\n"
+    for i in 0..65 { invalid_start.push("X-H$i: value\r\n") }
+    invalid_start.push("\r\n")
+    assert (try { let _ = parse(invalid_start)?; false } catch { Error.InvalidStart => true, _ => ? })
+    let duplicate_invalid = "SIP/2.0 200 OK\r\nVia: x\r\nVia: \r\nFrom: a\r\nTo: b\r\nCall-ID: x\r\nCSeq: 1 BYE\r\nContent-Length: 0\r\n\r\n"
+    assert (try { let _ = parse(duplicate_invalid)?; false } catch { Error.InvalidHeader => true, _ => ? })
+    let bad_length = "SIP/2.0 200 OK\r\nFrom: a\r\nTo: b\r\nCall-ID: x\r\nCSeq: 1 BYE\r\nContent-Length: 5\r\n\r\n"
+    assert (try { let _ = parse(bad_length)?; false } catch { Error.InvalidLength => true, _ => ? })
+}

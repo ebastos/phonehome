@@ -38,7 +38,7 @@ priv fn digits(s: str) -> bool {
     true
 }
 
-priv fn token(s: str) -> bool {
+priv fn token(s: view str) -> bool {
     if s.is_empty() { return false }
     let b: [u8] = s
     for i in 0..b.len() {
@@ -50,10 +50,38 @@ priv fn token(s: str) -> bool {
     true
 }
 
-priv fn clean(s: str) -> bool {
+priv fn clean(s: view str) -> bool {
     let b: [u8] = s
     for i in 0..b.len() { if b[i] < 32 || b[i] == 127 { return false } }
     true
+}
+
+priv fn eq_name(wire: str, at: u64, len: u64, lower: str) -> bool {
+    if len != lower.len() { return false }
+    let w: [u8] = wire
+    let l: [u8] = lower
+    for i in 0..len {
+        if std.text.ascii_lower(w[at + i]) != l[i] { return false }
+    }
+    true
+}
+
+priv fn same_name(wire: str, a: u64, b: u64, len: u64) -> bool {
+    let w: [u8] = wire
+    for i in 0..len {
+        if std.text.ascii_lower(w[a + i]) != std.text.ascii_lower(w[b + i]) { return false }
+    }
+    true
+}
+
+@overflow(wrap)
+priv fn name_hash(wire: str, at: u64, len: u64) -> u64 {
+    let w: [u8] = wire
+    let h: u64 = 14695981039346656037
+    for i in 0..len {
+        h = (h ^ std.text.ascii_lower(w[at + i]).to_u64()) * 1099511628211
+    }
+    h
 }
 
 priv fn parse_sequence(value: str) -> Sequence fails { Error } {
@@ -159,30 +187,42 @@ pub fn parse(wire: str) -> Message fails { Error } {
     let content_type = ""
     let max_forwards = ""
     let content_length = ""
-    let seen = Vec.with_capacity<str>(8)
+    // At most 64 headers: open-addressed stack table packs each name's offset and length.
+    let slots: [u64; 128] = [0; 128]
     let at = if start_end < end { start_end + 2 } else { end }
     while at < end {
         let sep = std.text.find_sub_in(wire, at, end, "\r\n") ?? end
-        let line = wire[at..sep]
+        let line: view str = wire[at..sep]
         let colon = line.find(":") ?? line.len()
         if colon == 0 || colon == line.len() || !clean(line) { fail .InvalidHeader }
-        let name = std.text.ascii_lower_str(line[0..colon].clone())
-        let value = line[colon + 1..line.len()].trim()
+        let name: view str = line[0..colon]
+        let value: view str = std.text.trim_view(line[colon + 1..line.len()])
         if !token(name) || value.is_empty() { fail .InvalidHeader }
-        if seen.contains(name) { fail .DuplicateHeader }
-        if name == "via" { via = value }
-        else if name == "from" { sender = value }
-        else if name == "to" { recipient = value }
-        else if name == "call-id" { call_id = value }
-        else if name == "cseq" { cseq = value }
-        else if name == "contact" { contact = value }
-        else if name == "content-type" { content_type = value }
-        else if name == "max-forwards" { max_forwards = value }
-        else if name == "content-length" { content_length = value }
-        seen.push(name)
+        let slot = name_hash(wire, at, colon) & 127
+        let cur = slot
+        loop {
+            let entry = slots[cur]
+            if entry == 0 {
+                slots[cur] = (at << 32) | colon
+                break
+            }
+            let prev_at = entry >> 32
+            let prev_len = entry & 0xffff_ffff
+            if prev_len == colon && same_name(wire, prev_at, at, colon) { fail .DuplicateHeader }
+            cur = (cur + 1) & 127
+        }
+        if eq_name(wire, at, colon, "via") { via = value.to_owned() }
+        else if eq_name(wire, at, colon, "from") { sender = value.to_owned() }
+        else if eq_name(wire, at, colon, "to") { recipient = value.to_owned() }
+        else if eq_name(wire, at, colon, "call-id") { call_id = value.to_owned() }
+        else if eq_name(wire, at, colon, "cseq") { cseq = value.to_owned() }
+        else if eq_name(wire, at, colon, "contact") { contact = value.to_owned() }
+        else if eq_name(wire, at, colon, "content-type") { content_type = value.to_owned() }
+        else if eq_name(wire, at, colon, "max-forwards") { max_forwards = value.to_owned() }
+        else if eq_name(wire, at, colon, "content-length") { content_length = value.to_owned() }
         at = if sep < end { sep + 2 } else { end }
     }
-    let body = wire[end + 4..wire.len()].clone()
+    let body: view str = wire[end + 4..wire.len()]
     if content_length != "${body.len()}" { fail .InvalidLength }
     let msg = Message {
         start: parse_start(wire[0..start_end])?
@@ -194,7 +234,7 @@ pub fn parse(wire: str) -> Message fails { Error } {
         contact
         content_type
         max_forwards: parse_forwards(max_forwards)?
-        body
+        body: body.to_owned()
     }
     validate(msg)?
     msg
