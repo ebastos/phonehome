@@ -1,12 +1,16 @@
 namespace phonehome.g711
 
+priv fn mu_segment(top: i32) -> i32 {
+    if top < 8 { 0 } else if top > 14 { 7 } else { top - 7 }
+}
+
 /// G.711 mu-law, signed linear PCM input.
 pub fn encode(sample: i16) -> u8 {
     let x = sample.to_i32()
     let mag = if x < 0 { -x } else { x }
     let biased = (if mag > 32635 { 32635 } else { mag }) + 132
     let top = 31 - std.u32.leading_zeros(biased.to_u32()).to_i32()
-    let segment = if top < 8 { 0 } else if top > 14 { 7 } else { top - 7 }
+    let segment = mu_segment(top)
     let mask: i32 = if x < 0 { 127 } else { 255 }
     (mask - (segment * 16 + (biased >> (segment + 3)) - 16)).to_u8()
 }
@@ -30,7 +34,11 @@ pub fn encode_frame(samples: [i16]) -> Vec<u8> {
 pub fn decode_frame(codes: [u8]) -> Vec<i16> {
     let samples = Vec.filled<i16>(codes.len(), 0)
     let out = samples.slice_mut(0, codes.len())
-    for i in 0..codes.len() { out[i] = decode(codes[i]) }
+    let i: u64 = 0
+    while i < codes.len() {
+        out[i] = decode(codes[i])
+        i = i + 1
+    }
     samples
 }
 
