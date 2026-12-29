@@ -13,3 +13,13 @@ test "SDP rejects disabled, unsupported or invalid media" {
     }
     assert (try { let _ = parse("${prefix}9000 RTP/AVP 8")?; false } catch { Error.UnsupportedMedia => true, _ => ? })
 }
+
+test "SDP media line requires exactly four fields and a valid port" {
+    let prefix = "v=0\r\nc=IN IP4 192.0.2.1\r\nm=audio "
+    for tail in [" 9000 RTP/AVP 0", "9000  RTP/AVP 0", "9000 RTP/AVP 0 ", "9000 RTP/AVP 0 x", "9000 RTP/AVP", "9000 RTP/AVP 00"] {
+        assert (try { let _ = parse("$prefix$tail")?; false } catch { Error.UnsupportedMedia => true, _ => ? })
+    }
+    for port in ["", "abc", "65536"] {
+        assert (try { let _ = parse("${prefix}$port RTP/AVP 0")?; false } catch { Error.InvalidPort => true, _ => ? })
+    }
+}
